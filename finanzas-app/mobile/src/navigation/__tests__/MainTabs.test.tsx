@@ -9,6 +9,8 @@ import MainTabs from '../MainTabs';
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
+let mockUser: any = { id: '1' };
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('../../screens/DashboardScreen', () => () => null);
 jest.mock('../../screens/MovimientosScreen', () => () => null);
 jest.mock('../DebtsStack', () => () => null);
@@ -45,9 +47,34 @@ describe('MainTabs', () => {
     expect(screen.queryByText('Presupuesto')).toBeNull();
   });
 
-  it('opens the movement form from the center register button', () => {
-    renderTabs();
-    fireEvent.press(screen.getByLabelText('Registrar movimiento'));
-    expect(screen.getByText('formulario-movimiento')).toBeTruthy();
+  describe('center register button', () => {
+    beforeEach(() => {
+      mockUser = { id: '1' };
+    });
+
+    it('asks Movimiento or Compra instead of opening a form directly', () => {
+      renderTabs();
+      expect(screen.queryByText('¿Qué quieres registrar?')).toBeNull();
+      fireEvent.press(screen.getByLabelText('Registrar movimiento'));
+      expect(screen.getByText('¿Qué quieres registrar?')).toBeTruthy();
+      expect(screen.getByLabelText('Movimiento')).toBeTruthy();
+      expect(screen.getByLabelText('Compra')).toBeTruthy();
+      expect(screen.queryByText('formulario-movimiento')).toBeNull();
+    });
+
+    it('opens the movement form when Movimiento is chosen', () => {
+      renderTabs();
+      fireEvent.press(screen.getByLabelText('Registrar movimiento'));
+      fireEvent.press(screen.getByLabelText('Movimiento'));
+      expect(screen.getByText('formulario-movimiento')).toBeTruthy();
+    });
+
+    it('only offers Movimiento when the edition has no shopping list', () => {
+      mockUser = { id: '1', modules: ['dashboard', 'transacciones'] };
+      renderTabs();
+      fireEvent.press(screen.getByLabelText('Registrar movimiento'));
+      expect(screen.getByLabelText('Movimiento')).toBeTruthy();
+      expect(screen.queryByLabelText('Compra')).toBeNull();
+    });
   });
 });

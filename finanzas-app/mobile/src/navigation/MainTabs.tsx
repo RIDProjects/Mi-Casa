@@ -1,9 +1,15 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import type { BottomTabBarButtonProps } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MainTabParamList } from './types';
+import { useAuth } from '../context/AuthContext';
+import { hasModule } from '../utils/modules';
+import RegisterChooser from '../components/RegisterChooser';
+import type { RegisterChoice } from '../components/RegisterChooser';
 import { TabBarContext } from './TabBarContext';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/tokens';
@@ -71,6 +77,17 @@ const styles = StyleSheet.create({
 export default function MainTabs() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rootNavigation = useNavigation<any>();
+  const [choosing, setChoosing] = useState(false);
+
+  const pick = (choice: RegisterChoice) => {
+    setChoosing(false);
+    if (choice === 'movimiento') rootNavigation.navigate('MovimientoForm', undefined);
+    else rootNavigation.navigate('MainTabs', { screen: 'Mas', params: { screen: 'ShoppingList' } });
+  };
+
   return (
     <TabBarContext.Provider value>
     <Tab.Navigator
@@ -117,16 +134,22 @@ export default function MainTabs() {
         name="Registrar"
         component={RegisterPlaceholder}
         options={{ tabBarButton: (props) => <RegisterButton {...props} />, tabBarLabel: '' }}
-        listeners={({ navigation }) => ({
+        listeners={{
           tabPress: (e) => {
             e.preventDefault();
-            navigation.getParent()?.navigate('MovimientoForm', undefined);
+            setChoosing(true);
           },
-        })}
+        }}
       />
       <Tab.Screen name="Deudas" component={DebtsStack} />
       <Tab.Screen name="Mas" component={MasStack} />
     </Tab.Navigator>
+    <RegisterChooser
+      visible={choosing}
+      allowPurchase={hasModule(user, 'compras')}
+      onPick={pick}
+      onClose={() => setChoosing(false)}
+    />
     </TabBarContext.Provider>
   );
 }
