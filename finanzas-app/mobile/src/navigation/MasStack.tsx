@@ -9,8 +9,7 @@ import ProfileScreen from '../screens/ProfileScreen';
 import ShoppingListScreen from '../screens/expenses/ShoppingListScreen';
 import ExpenseRegistryScreen from '../screens/expenses/ExpenseRegistryScreen';
 import AddHouseholdExpenseScreen from '../screens/expenses/AddHouseholdExpenseScreen';
-import DebtsSummaryScreen from '../screens/debts/DebtsSummaryScreen';
-import AddDebtScreen from '../screens/debts/AddDebtScreen';
+import BudgetStack from './BudgetStack';
 
 const Stack = createNativeStackNavigator<MasStackParamList>();
 
@@ -32,6 +31,8 @@ export default function MasStack() {
       }}
     >
       <Stack.Screen name="MasHome" component={MasScreen} options={{ headerShown: false }} />
+      {/* BudgetStack brings its own navigator and headers */}
+      <Stack.Screen name="Presupuesto" component={BudgetStack} options={{ headerShown: false }} />
       {/* MetasScreen ya renderiza su propio header */}
       <Stack.Screen name="MetasList" component={MetasScreen} options={{ headerTitle: '' }} />
       <Stack.Screen
@@ -52,17 +53,6 @@ export default function MasStack() {
         options={({ route }) => ({
           presentation: 'modal',
           title: route.params?.expenseId ? 'Editar Gasto' : 'Registrar Gasto',
-        })}
-      />
-      {/* Deudas (antes un tab): el resumen renderiza su propio título */}
-      <Stack.Screen name="DebtsSummary" component={DebtsSummaryScreen} options={{ headerTitle: '' }} />
-      <Stack.Screen
-        name="AddDebt"
-        component={AddDebtScreen}
-        options={({ route }) => ({
-          presentation: 'modal',
-          headerShown: true,
-          headerTitle: route.params?.debtId ? 'Editar Deuda' : 'Registrar Deuda',
         })}
       />
     </Stack.Navigator>

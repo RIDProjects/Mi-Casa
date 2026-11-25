@@ -11,7 +11,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 );
 jest.mock('../../screens/DashboardScreen', () => () => null);
 jest.mock('../../screens/MovimientosScreen', () => () => null);
-jest.mock('../BudgetStack', () => () => null);
+jest.mock('../DebtsStack', () => () => null);
 jest.mock('../MasStack', () => () => null);
 
 const Stack = createNativeStackNavigator();
@@ -34,15 +34,15 @@ const renderTabs = () =>
 describe('MainTabs', () => {
   it('shows the four destinations of the A design', () => {
     renderTabs();
-    for (const label of ['Inicio', 'Movimientos', 'Presupuesto', 'Más']) {
+    for (const label of ['Inicio', 'Movimientos', 'Deudas', 'Más']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
   });
 
-  it('no longer has Gastos or Deudas as tabs', () => {
+  it('no longer has Gastos or Presupuesto as tabs (they live in Más)', () => {
     renderTabs();
     expect(screen.queryByText('Gastos')).toBeNull();
-    expect(screen.queryByText('Deudas')).toBeNull();
+    expect(screen.queryByText('Presupuesto')).toBeNull();
   });
 
   it('opens the movement form from the center register button', () => {

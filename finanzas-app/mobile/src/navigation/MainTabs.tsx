@@ -9,7 +9,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/tokens';
 import DashboardScreen from '../screens/DashboardScreen';
 import MovimientosScreen from '../screens/MovimientosScreen';
-import BudgetStack from './BudgetStack';
+import DebtsStack from './DebtsStack';
 import MasStack from './MasStack';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -19,14 +19,14 @@ type TabName = Exclude<keyof MainTabParamList, 'Registrar'>;
 const ICONS: Record<TabName, { outline: keyof typeof Ionicons.glyphMap; filled: keyof typeof Ionicons.glyphMap }> = {
   Dashboard:   { outline: 'home-outline',      filled: 'home' },
   Movimientos: { outline: 'swap-horizontal-outline', filled: 'swap-horizontal' },
-  Presupuesto: { outline: 'pie-chart-outline', filled: 'pie-chart' },
+  Deudas:      { outline: 'people-outline',     filled: 'people' },
   Mas:         { outline: 'ellipsis-horizontal-circle-outline', filled: 'ellipsis-horizontal-circle' },
 };
 
 const TAB_LABELS: Record<TabName, string> = {
   Dashboard:   'Inicio',
   Movimientos: 'Movimientos',
-  Presupuesto: 'Presupuesto',
+  Deudas:      'Deudas',
   Mas:         'Más',
 };
 
@@ -124,7 +124,7 @@ export default function MainTabs() {
           },
         })}
       />
-      <Tab.Screen name="Presupuesto" component={BudgetStack} />
+      <Tab.Screen name="Deudas" component={DebtsStack} />
       <Tab.Screen name="Mas" component={MasStack} />
     </Tab.Navigator>
     </TabBarContext.Provider>
