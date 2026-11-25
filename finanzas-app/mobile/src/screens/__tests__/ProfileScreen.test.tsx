@@ -1,4 +1,4 @@
-import { render, fireEvent, screen } from '@testing-library/react-native';
+import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import ProfileScreen from '../ProfileScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 
@@ -11,11 +11,10 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
 jest.mock('../../services/account.service', () => ({ accountService: { deleteAccount: jest.fn() } }));
+let mockUser: Record<string, unknown> = { id: 7, name: 'Ana Pérez', email: 'ana@example.com', roles: [{ name: 'user' }] };
+const mockUpdateCountry = jest.fn().mockResolvedValue(undefined);
 jest.mock('../../context/AuthContext', () => ({
-  useAuth: () => ({
-    user: { id: 7, name: 'Ana Pérez', email: 'ana@example.com', roles: [{ name: 'user' }] },
-    logout: jest.fn(),
-  }),
+  useAuth: () => ({ user: mockUser, logout: jest.fn(), updateCountry: mockUpdateCountry }),
 }));
 
 const renderProfile = () =>
@@ -26,6 +25,11 @@ const renderProfile = () =>
   );
 
 describe('ProfileScreen', () => {
+  beforeEach(() => {
+    mockUpdateCountry.mockClear();
+    mockUser = { id: 7, name: 'Ana Pérez', email: 'ana@example.com', roles: [{ name: 'user' }] };
+  });
+
   it('shows the account info and highlights the current theme mode', () => {
     renderProfile();
     expect(screen.getAllByText('ana@example.com').length).toBe(2);
@@ -46,5 +50,22 @@ describe('ProfileScreen', () => {
     expect(screen.getByPlaceholderText('Tu contraseña')).toBeTruthy();
     fireEvent.press(screen.getByText('Eliminar'));
     expect(screen.getByText('Ingresa tu contraseña para confirmar.')).toBeTruthy();
+  });
+
+  it('shows the country of residence and the keep-data note', () => {
+    mockUser = { ...mockUser, country: 'CU' };
+    renderProfile();
+    expect(screen.getByText('País de residencia')).toBeTruthy();
+    expect(screen.getByText('Cuba')).toBeTruthy();
+    expect(screen.getByText('Si cambias de país no se borra nada: los módulos ocultos conservan sus datos.')).toBeTruthy();
+  });
+
+  it('opens the selector from the row and saves the chosen country', async () => {
+    mockUser = { ...mockUser, country: 'CU' };
+    renderProfile();
+    fireEvent.press(screen.getByLabelText('País de residencia'));
+    fireEvent.press(screen.getByLabelText('España'));
+    fireEvent.press(screen.getByText('Continuar'));
+    await waitFor(() => expect(mockUpdateCountry).toHaveBeenCalledWith('ES'));
   });
 });

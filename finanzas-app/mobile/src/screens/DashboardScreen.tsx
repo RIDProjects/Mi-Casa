@@ -10,6 +10,7 @@ import { creditCardsService } from '../services/creditCards.service';
 import { cuotasService } from '../services/cuotas.service';
 import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useAuth } from '../context/AuthContext';
+import { hasModule } from '../utils/modules';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius, Tone, toneInk, toneTint } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
@@ -132,6 +133,9 @@ function SkeletonBlocks() {
 export default function DashboardScreen() {
   const pollInterval = useScreenPolling();
   const { user } = useAuth();
+  const showCards = hasModule(user, 'tarjetas');
+  const showCuotas = hasModule(user, 'cuotas');
+  const showVencimientos = hasModule(user, 'vencimientos');
   const navigation = useNavigation<Nav>();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
@@ -163,6 +167,7 @@ export default function DashboardScreen() {
     queryKey: ['credit-cards'],
     refetchInterval: pollInterval,
     queryFn: creditCardsService.getAll,
+    enabled: showCards,
     staleTime: 0,
     retry: 1,
   });
@@ -171,6 +176,7 @@ export default function DashboardScreen() {
     queryKey: ['cuotas'],
     refetchInterval: pollInterval,
     queryFn: cuotasService.getAll,
+    enabled: showCuotas,
     staleTime: 0,
     retry: 1,
   });
@@ -327,6 +333,7 @@ export default function DashboardScreen() {
         </Reveal>
       )}
 
+      {showVencimientos && (
       <Reveal index={4}>
         <Card onPress={() => navigation.navigate('Vencimientos')}>
           <View style={styles.quickAccess}>
@@ -343,8 +350,9 @@ export default function DashboardScreen() {
           </View>
         </Card>
       </Reveal>
+      )}
 
-      {creditCards.some((card) => card.tipo !== 'debit') && (
+      {showCards && creditCards.some((card) => card.tipo !== 'debit') && (
         <Reveal index={5} style={styles.section}>
           <Text style={styles.sectionTitle}>Tarjetas de crédito</Text>
           <View style={styles.sectionList}>
@@ -379,7 +387,7 @@ export default function DashboardScreen() {
         </Reveal>
       )}
 
-      {activeCuotas.length > 0 && (
+      {showCuotas && activeCuotas.length > 0 && (
         <Reveal index={6} style={styles.section}>
           <Text style={styles.sectionTitle}>Cuotas activas</Text>
           <View style={styles.sectionList}>

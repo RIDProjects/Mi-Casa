@@ -13,6 +13,10 @@ export interface User {
   email: string;
   name: string;
   roles?: UserRole[];
+  /** ISO-2 residence country; explicit null = not answered yet. */
+  country?: string | null;
+  /** Enabled module keys for the user's edition; absent on old backends (show everything). */
+  modules?: string[];
 }
 
 export interface AuthResponse {

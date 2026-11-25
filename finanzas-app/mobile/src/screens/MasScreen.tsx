@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
+import { hasModule, ModuleKey } from '../utils/modules';
 import { Card, PageHeader, Reveal, Screen } from '../components/ui';
 
 type Nav = NativeStackNavigationProp<MasStackParamList & RootStackParamList>;
@@ -17,6 +18,8 @@ interface Entry {
   hint: string;
   icon: keyof typeof Ionicons.glyphMap;
   to: Destination;
+  /** Module key; entries without one are always shown. */
+  module?: ModuleKey;
 }
 
 interface Group {
@@ -29,22 +32,22 @@ export const MAS_GROUPS: Group[] = [
   {
     title: 'Finanzas',
     entries: [
-      { label: 'Presupuesto', hint: 'Ingresos, categorías y metas del mes', icon: 'pie-chart-outline', to: 'Presupuesto' },
-      { label: 'Metas', hint: 'Tus metas de ahorro', icon: 'trophy-outline', to: 'MetasList' },
-      { label: 'Tarjetas de crédito', hint: 'Límites, saldos y uso', icon: 'card-outline', to: 'Tarjetas' },
-      { label: 'Cuotas', hint: 'Compras a plazos', icon: 'layers-outline', to: 'Cuotas' },
+      { label: 'Presupuesto', hint: 'Ingresos, categorías y metas del mes', icon: 'pie-chart-outline', to: 'Presupuesto', module: 'presupuesto' },
+      { label: 'Metas', hint: 'Tus metas de ahorro', icon: 'trophy-outline', to: 'MetasList', module: 'ahorros' },
+      { label: 'Tarjetas de crédito', hint: 'Límites, saldos y uso', icon: 'card-outline', to: 'Tarjetas', module: 'tarjetas' },
+      { label: 'Cuotas', hint: 'Compras a plazos', icon: 'layers-outline', to: 'Cuotas', module: 'cuotas' },
     ],
   },
   {
     title: 'Ahorro y patrimonio',
     entries: [
-      { label: 'Fondo de emergencia', hint: 'Cobertura en meses', icon: 'shield-checkmark-outline', to: 'FondoEmergencia' },
-      { label: 'Patrimonio', hint: 'Activos, pasivos y evolución', icon: 'trending-up-outline', to: 'Patrimonio' },
+      { label: 'Fondo de emergencia', hint: 'Cobertura en meses', icon: 'shield-checkmark-outline', to: 'FondoEmergencia', module: 'fondo-emergencia' },
+      { label: 'Patrimonio', hint: 'Activos, pasivos y evolución', icon: 'trending-up-outline', to: 'Patrimonio', module: 'patrimonio' },
     ],
   },
   {
     title: 'Calendario',
-    entries: [{ label: 'Vencimientos', hint: 'Próximos pagos del hogar', icon: 'calendar-outline', to: 'Vencimientos' }],
+    entries: [{ label: 'Vencimientos', hint: 'Próximos pagos del hogar', icon: 'calendar-outline', to: 'Vencimientos', module: 'vencimientos' }],
   },
   {
     title: 'Cuenta',
@@ -68,12 +71,17 @@ export default function MasScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
 
+  const visibleGroups = MAS_GROUPS.map((group) => ({
+    ...group,
+    entries: group.entries.filter((entry) => !entry.module || hasModule(user, entry.module)),
+  })).filter((group) => group.entries.length > 0);
+
   return (
     <Screen>
       <Reveal index={0}>
         <PageHeader title="Más" subtitle={user?.name ? `Sesión de ${user.name}` : undefined} />
       </Reveal>
-      {MAS_GROUPS.map((group, groupIndex) => (
+      {visibleGroups.map((group, groupIndex) => (
         <Reveal key={group.title} index={groupIndex + 1}>
           <View style={styles.group}>
             <Text style={styles.groupTitle}>{group.title}</Text>
