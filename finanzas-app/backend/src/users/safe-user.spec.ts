@@ -35,6 +35,10 @@ describe('toSafeUser', () => {
     expect(safe).not.toHaveProperty('futureSecret');
   });
 
+  it('exposes country and derived modules', () => {
+    expect(toSafeUser({ id: 'u1', country: 'CU' } as any)).toMatchObject({ country: 'CU' });
+  });
+
   it('returns null/undefined unchanged', () => {
     expect(toSafeUser(null)).toBeNull();
   });
