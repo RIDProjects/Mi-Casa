@@ -15,8 +15,10 @@ import { notificationsAPI } from '../../services/api';
 import toast from 'react-hot-toast';
 import clsx from 'clsx';
 import MiCasaProLogo from '../ui/MiCasaProLogo';
+import { isModuleVisible } from '../../lib/editions';
 
 interface NavItem {
+  key?: string;
   href: string;
   label: string;
   icon: React.ElementType;
@@ -26,24 +28,24 @@ interface NavItem {
 }
 
 const houseNavItems: NavItem[] = [
-  { href: '/dashboard',     label: 'Dashboard',      icon: LayoutDashboard, group: 'General' },
-  { href: '/presupuesto',   label: 'Presupuesto',    icon: Wallet, group: 'Día a día' },
-  { href: '/transacciones', label: 'Transacciones',  icon: Receipt, group: 'Día a día' },
-  { href: '/vencimientos',  label: 'Vencimientos',   icon: CalendarClock, group: 'Día a día' },
-  { href: '/metas',         label: 'Ahorros',        icon: PiggyBank, group: 'Ahorro e inversión' },
-  { href: '/emergency-fund',label: 'Fondo Emergencia', icon: Shield, group: 'Ahorro e inversión' },
-  { href: '/inversiones',   label: 'Inversiones',    icon: TrendingUp, group: 'Ahorro e inversión' },
-  { href: '/debts',         label: 'Deudas',         icon: DollarSign,  module: 'debts', group: 'Deudas y crédito' },
-  { href: '/creditos',      label: 'Créditos',       icon: Landmark, group: 'Deudas y crédito' },
-  { href: '/cuotas',        label: 'Cuotas',         icon: Layers, group: 'Deudas y crédito' },
-  { href: '/payoff',        label: 'Liquidar Deudas', icon: TrendingDown, group: 'Deudas y crédito' },
-  { href: '/simulador',     label: 'Simulador',      icon: Calculator, group: 'Deudas y crédito' },
-  { href: '/tarjetas',      label: 'Tarjetas',       icon: CreditCard, group: 'Deudas y crédito' },
-  { href: '/patrimonio',    label: 'Patrimonio',     icon: Calculator, group: 'Ahorro e inversión' },
-  { href: '/purchases',     label: 'Lista Compra',   icon: ShoppingCart, module: 'purchases', group: 'Hogar' },
-  { href: '/registro-gastos',label: 'Reg. Gastos',   icon: BookOpen,    module: 'purchases', group: 'Hogar' },
-  { href: '/analytics',     label: 'Reportes',       icon: BarChart2, group: 'Análisis' },
-  { href: '/notificaciones',label: 'Notificaciones', icon: Bell, group: 'Análisis' },
+  { key: 'dashboard', href: '/dashboard', label: 'Dashboard',      icon: LayoutDashboard, group: 'General' },
+  { key: 'presupuesto', href: '/presupuesto', label: 'Presupuesto',    icon: Wallet, group: 'Día a día' },
+  { key: 'transacciones', href: '/transacciones', label: 'Transacciones',  icon: Receipt, group: 'Día a día' },
+  { key: 'vencimientos', href: '/vencimientos', label: 'Vencimientos',   icon: CalendarClock, group: 'Día a día' },
+  { key: 'ahorros', href: '/metas', label: 'Ahorros',        icon: PiggyBank, group: 'Ahorro e inversión' },
+  { key: 'fondo-emergencia', href: '/emergency-fund', label: 'Fondo Emergencia', icon: Shield, group: 'Ahorro e inversión' },
+  { key: 'inversiones', href: '/inversiones', label: 'Inversiones',    icon: TrendingUp, group: 'Ahorro e inversión' },
+  { key: 'deudas', href: '/debts', label: 'Deudas',         icon: DollarSign,  module: 'debts', group: 'Deudas y crédito' },
+  { key: 'creditos', href: '/creditos', label: 'Créditos',       icon: Landmark, group: 'Deudas y crédito' },
+  { key: 'cuotas', href: '/cuotas', label: 'Cuotas',         icon: Layers, group: 'Deudas y crédito' },
+  { key: 'payoff', href: '/payoff', label: 'Liquidar Deudas', icon: TrendingDown, group: 'Deudas y crédito' },
+  { key: 'simulador', href: '/simulador', label: 'Simulador',      icon: Calculator, group: 'Deudas y crédito' },
+  { key: 'tarjetas', href: '/tarjetas', label: 'Tarjetas',       icon: CreditCard, group: 'Deudas y crédito' },
+  { key: 'patrimonio', href: '/patrimonio', label: 'Patrimonio',     icon: Calculator, group: 'Ahorro e inversión' },
+  { key: 'compras', href: '/purchases', label: 'Lista Compra',   icon: ShoppingCart, module: 'purchases', group: 'Hogar' },
+  { key: 'registro-gastos', href: '/registro-gastos', label: 'Reg. Gastos',   icon: BookOpen,    module: 'purchases', group: 'Hogar' },
+  { key: 'reportes', href: '/analytics', label: 'Reportes',       icon: BarChart2, group: 'Análisis' },
+  { key: 'notificaciones', href: '/notificaciones', label: 'Notificaciones', icon: Bell, group: 'Análisis' },
 ];
 
 const adminNavItems: NavItem[] = [
@@ -61,7 +63,8 @@ interface SidebarProps { isOpen?: boolean; onClose?: () => void; }
 
 export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const router = useRouter();
-  const { logout, logoutAll, hasPermission } = useAuthStore();
+  const { logout, logoutAll, hasPermission, user } = useAuthStore();
+  const modules = user?.modules;
   const { theme, toggleTheme } = useThemeStore();
 
   const handleLogoutAll = async () => {
@@ -103,6 +106,7 @@ export default function Sidebar({ isOpen, onClose }: SidebarProps) {
   const handleLinkClick = () => onClose?.();
 
   const NavLink = ({ item }: { item: NavItem }) => {
+    if (!isModuleVisible(item.key, modules)) return null;
     if (item.module && !hasPermission(item.module, 'view')) return null;
 
     // /dashboard and /admin are section roots: highlight them only on an exact match,

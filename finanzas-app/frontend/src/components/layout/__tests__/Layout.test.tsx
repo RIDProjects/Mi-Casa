@@ -111,3 +111,31 @@ describe('Layout', () => {
     expect(screen.getByTestId('content')).toBeInTheDocument();
   });
 });
+
+describe('Layout edition route guard', () => {
+  afterEach(() => jest.clearAllMocks());
+
+  function guard(pathname: string, modules?: string[]) {
+    const replace = jest.fn();
+    mockUseRouter.mockReturnValue({ pathname, replace });
+    mockUseAuthStore.mockReturnValue({
+      isAuthenticated: true,
+      isAdminGlobal: () => false,
+      user: { modules },
+    });
+    render(<Layout><div data-testid="content">Page</div></Layout>);
+    return replace;
+  }
+
+  it('redirects to /dashboard when the page is hidden for the edition', () => {
+    expect(guard('/tarjetas', ['dashboard'])).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('does not redirect when the page is allowed', () => {
+    expect(guard('/dashboard', ['dashboard'])).not.toHaveBeenCalled();
+  });
+
+  it('does not redirect when modules is absent', () => {
+    expect(guard('/tarjetas', undefined)).not.toHaveBeenCalled();
+  });
+});
