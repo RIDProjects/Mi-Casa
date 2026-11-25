@@ -34,9 +34,9 @@ const item = (id: string, categoria: string, monto: number) => ({
 const month = (over: any = {}) => ({
   month: '2026-11', comprasMercado: [], totalCompras: 0, resumenCategoria: [], unconvertedItems: 0, monedaLocal: 'USD',
   monedas: [{ code: 'USD', symbol: '$' }],
-  salidas: [item('s1', 'Salidas', 82), item('o1', 'Transporte', 30)], totalSalidas: 112, total: 112,
+  salidas: [item('s1', 'Salidas', 82)], totalSalidas: 82, total: 82,
   outings: { items: [item('s1', 'Salidas', 82)], total: 82, budget: 120, remaining: 38, exceeded: false },
-  otros: { items: [item('o1', 'Transporte', 30)], total: 30 },
+  otros: { items: [], total: 0 },
   ...over,
 });
 
@@ -45,20 +45,19 @@ function renderPage() {
   return render(<QueryClientProvider client={client}><RegistroGastosPage /></QueryClientProvider>);
 }
 
-describe('RegistroGastosPage outings and other expenses', () => {
+describe('RegistroGastosPage outings', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (householdExpensesAPI.getMonth as jest.Mock).mockResolvedValue({ data: month() });
     (householdExpensesAPI.create as jest.Mock).mockResolvedValue({ data: { id: 'n', budgetWarning: null } });
   });
 
-  it('shows outings and other expenses in separate sections', async () => {
+  it('shows only the Salidas section, with no Otros gastos section', async () => {
     renderPage();
     const salidas = await screen.findByRole('region', { name: 'Salidas' });
-    const otros = screen.getByRole('region', { name: 'Otros gastos' });
     expect(within(salidas).getByText('Gasto s1')).toBeInTheDocument();
-    expect(within(salidas).queryByText('Gasto o1')).toBeNull();
-    expect(within(otros).getByText('Gasto o1')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Otros gastos' })).toBeNull();
+    expect(screen.queryByText('Nuevo gasto')).toBeNull();
   });
 
   it('shows spent vs budget with a green bar and what is left', async () => {
@@ -92,7 +91,6 @@ describe('RegistroGastosPage outings and other expenses', () => {
   it('warns in the form when a new outing would pass the budget, and still saves it', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: /nueva salida/i }));
-    await userEvent.selectOptions(screen.getByLabelText('Categoría'), 'Salidas');
     await userEvent.type(screen.getByLabelText('Descripción'), 'Cena de aniversario');
     await userEvent.type(screen.getByLabelText('Monto'), '45');
     expect(await screen.findByText(/superarías el presupuesto/i)).toBeInTheDocument();
@@ -100,12 +98,14 @@ describe('RegistroGastosPage outings and other expenses', () => {
     await waitFor(() => expect(householdExpensesAPI.create).toHaveBeenCalledWith(expect.objectContaining({ categoria: 'Salidas', monto: 45 })));
   });
 
-  it('does not warn for other categories', async () => {
+  it('has no category picker and always saves the expense as Salidas', async () => {
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: /nueva salida/i }));
-    await userEvent.selectOptions(screen.getByLabelText('Categoría'), 'Transporte');
-    await userEvent.type(screen.getByLabelText('Monto'), '500');
-    expect(screen.queryByText(/superarías el presupuesto/i)).toBeNull();
+    expect(screen.queryByLabelText('Categoría')).toBeNull();
+    await userEvent.type(screen.getByLabelText('Descripción'), 'Cena');
+    await userEvent.type(screen.getByLabelText('Monto'), '5');
+    await userEvent.click(screen.getByRole('button', { name: /guardar/i }));
+    await waitFor(() => expect(householdExpensesAPI.create).toHaveBeenCalledWith(expect.objectContaining({ categoria: 'Salidas' })));
   });
 
   it('tells the user when the saved outing left the month over budget', async () => {
@@ -114,7 +114,6 @@ describe('RegistroGastosPage outings and other expenses', () => {
     });
     renderPage();
     await userEvent.click(await screen.findByRole('button', { name: /nueva salida/i }));
-    await userEvent.selectOptions(screen.getByLabelText('Categoría'), 'Salidas');
     await userEvent.type(screen.getByLabelText('Descripción'), 'Cena');
     await userEvent.type(screen.getByLabelText('Monto'), '5');
     await userEvent.click(screen.getByRole('button', { name: /guardar/i }));
@@ -125,6 +124,5 @@ describe('RegistroGastosPage outings and other expenses', () => {
     (householdExpensesAPI.getMonth as jest.Mock).mockResolvedValue({ data: month({ outings: undefined, otros: undefined }) });
     renderPage();
     expect(await screen.findByText('Gasto s1')).toBeInTheDocument();
-    expect(screen.getByText('Gasto o1')).toBeInTheDocument();
   });
 });

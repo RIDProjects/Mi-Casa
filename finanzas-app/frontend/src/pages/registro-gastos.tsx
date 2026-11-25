@@ -17,28 +17,20 @@ import { useTableSort } from '../hooks/useTableSort';
 import { fmt, MONTH_NAMES } from '../lib/format';
 import { todayLocalISO } from '../lib/dates';
 
-const CATEGORIES = [
-  'Comida', 'Transporte', 'Hogar', 'Salud', 'Ocio', 'Salidas', 'Shopper', 'Otros',
-] as const;
-
+// Household expenses are only outings now: market purchases live in the shopping list
+// and every other expense is a Movimiento.
+const CATEGORIES = ['Salidas'] as const;
 type Category = typeof CATEGORIES[number];
 
-const CAT_COLORS: Record<Category, string> = {
-  Comida:     'bg-success/15 text-ok-ink ',
-  Transporte: 'bg-primary-container/15 text-info-ink ',
-  Hogar:      'bg-warning/15 text-warn-ink ',
-  Salud:      'bg-danger/15 text-danger-ink ',
-  Ocio:       'bg-primary-container/15 text-info-ink ',
-  Salidas:    'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300',
-  Shopper:    'bg-primary-container/15 text-info-ink ',
-  Otros:      'bg-surface-container text-on-surface-variant ',
+const CAT_COLORS: Record<string, string> = {
+  Salidas: 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300',
 };
 
 function buildDefaultForm(monedaLocal: string) {
   return {
     fecha:       todayLocalISO(),
     descripcion: '',
-    categoria:   'Otros' as Category,
+    categoria:   'Salidas' as Category,
     monto:       '',
     moneda:      monedaLocal,
     lugar:       '',
@@ -107,7 +99,7 @@ function ManualExpensesCard({
                   <td className="px-3 py-2 text-on-surface-variant text-xs">{s.fecha}</td>
                   <td className="px-3 py-2 text-on-surface font-medium">{s.descripcion}</td>
                   <td className="px-3 py-2">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CAT_COLORS[s.categoria as Category] ?? CAT_COLORS['Otros']}`}>
+                    <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CAT_COLORS[s.categoria as Category] ?? CAT_COLORS.Salidas}`}>
                       {s.categoria}
                     </span>
                   </td>
@@ -329,7 +321,7 @@ export default function RegistroGastosPage() {
 
       <PageHeader
         title={<><BookOpen size={24} /> Registro de Gastos</>}
-        subtitle="Compras del mercado + salidas y otros gastos"
+        subtitle="Compras del mercado + salidas"
       />
 
       {/* Month navigator */}
@@ -400,7 +392,7 @@ export default function RegistroGastosPage() {
             </div>
           </div>
 
-          {/* Section 2: Salidas and Otros gastos (single list for servers without the split) */}
+          {/* Section 2: Salidas (single list for servers without the outings block) */}
           {outings ? (
             <>
               <ManualExpensesCard
@@ -411,20 +403,13 @@ export default function RegistroGastosPage() {
                 monedaLocal={monedaLocal} fmtLocal={fmtLocal}
                 header={<OutingsBudgetHeader outings={outings} fmtLocal={fmtLocal} />}
               />
-              <ManualExpensesCard
-                title="Otros gastos" tone="neutral" items={otros?.items ?? []}
-                subtotalLabel="Subtotal Otros gastos" subtotal={otros?.total ?? 0}
-                newLabel="Nuevo gasto" emptyText="Sin otros gastos este mes"
-                onNew={() => openNew('Otros')} onEdit={handleEdit} onDelete={(id) => deleteMut.mutate(id)}
-                monedaLocal={monedaLocal} fmtLocal={fmtLocal}
-              />
             </>
           ) : (
             <ManualExpensesCard
-              title="Salidas y Otros Gastos" tone="warn" items={salidas}
+              title="Salidas" tone="warn" items={salidas}
               subtotalLabel="Subtotal Salidas" subtotal={totalSalidas}
               newLabel="Nueva salida" emptyText="Sin salidas registradas — usa el botón &quot;Nueva salida&quot;"
-              onNew={() => openNew('Otros')} onEdit={handleEdit} onDelete={(id) => deleteMut.mutate(id)}
+              onNew={() => openNew('Salidas')} onEdit={handleEdit} onDelete={(id) => deleteMut.mutate(id)}
               monedaLocal={monedaLocal} fmtLocal={fmtLocal}
             />
           )}
@@ -439,7 +424,7 @@ export default function RegistroGastosPage() {
             <div className="p-4 space-y-2">
               {resumen.map((r: any) => (
                 <div key={r.categoria} className="flex items-center justify-between py-1">
-                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CAT_COLORS[r.categoria as Category] ?? CAT_COLORS['Otros']}`}>
+                  <span className={`px-2 py-0.5 rounded-full text-xs font-medium ${CAT_COLORS[r.categoria as Category] ?? CAT_COLORS.Salidas}`}>
                     {r.categoria}
                   </span>
                   <span className="text-sm font-semibold text-on-surface">{fmtLocal(r.totalCUP)}</span>
@@ -463,12 +448,6 @@ export default function RegistroGastosPage() {
                 <span>{outings ? 'Salidas' : 'Subtotal Salidas'}</span>
                 <span className="font-medium text-warn-ink">{fmtLocal(outings ? outings.total : totalSalidas)}</span>
               </div>
-              {outings && (
-                <div className="flex justify-between text-sm text-on-surface-variant">
-                  <span>Otros gastos</span>
-                  <span className="font-medium text-on-surface">{fmtLocal(otros?.total ?? 0)}</span>
-                </div>
-              )}
               <div className="flex justify-between text-base font-bold text-on-surface border-t border-outline-variant pt-2 mt-1">
                 <span>TOTAL</span>
                 <span>{fmtLocal(total)}</span>
@@ -494,13 +473,6 @@ export default function RegistroGastosPage() {
                   onChange={e => setForm({ ...form, fecha: e.target.value })}
                   required
                 />
-                <Select
-                  label="Categoría"
-                  value={form.categoria}
-                  onChange={e => setForm({ ...form, categoria: e.target.value })}
-                >
-                  {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                </Select>
               </div>
               <Input
                 label="Descripción"
