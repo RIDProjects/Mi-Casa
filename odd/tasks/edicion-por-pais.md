@@ -17,10 +17,10 @@ S6. "no subas nada hasta que revisemos" — commit on the feature branch only; n
 - Clients: hide an item when `modules` is present and lacks its key; if `modules` is absent (old backend) show everything.
 
 ## Tasks
-- [ ] T1 (S1,S2,S3,S4) Backend: migration `1792600000000-AddUserCountry`, `editions` module map, login + me return country/modules, country settable. TDD. Route: worker. Commit: -
-- [ ] T2 (S3,S4,S5) Web: Sidebar filtered by modules (original look), route guard for hidden pages, country dialog + Configuración field with existing components. Route: worker. Commit: -
-- [ ] T3 (S3,S4,S5) Mobile: AuthContext/User types, MasScreen + navigation filtered by modules, country sheet + Perfil row; keep LedgerBackground. Route: worker. Commit: -
-- [ ] T4 (S6) Integration check: run all three test suites, tsc/lint/build, differential check that a user without country sees the same as before. Route: inline. Commit: -
+- [x] T1 (S1,S2,S3,S4) Backend: migration `1792600000000-AddUserCountry`, `editions` module map, login + me return country/modules, country settable. TDD. Route: worker. Commit: 338982e (migration+entity), 810202b (backend)
+- [x] T2 (S3,S4,S5) Web: Sidebar filtered by modules (original look), route guard for hidden pages, country dialog + Configuración field with existing components. Route: worker. Commit: 1c7a968
+- [x] T3 (S3,S4,S5) Mobile: AuthContext/User types, MasScreen + navigation filtered by modules, country sheet + Perfil row; keep LedgerBackground. Route: worker. Commit: e424530
+- [~] T4 (S6) Integration check: run all three test suites, tsc/lint/build, differential check that a user without country sees the same as before. Route: inline. Commit: -
 
 ## Log
 L1. user: "todo esto viene a raiz de que varios clientes se me han quejado de que todo el sistema es muy grande y engorroso ... si quiero hacer separaciones entre cuba y el resto del mundo para los que esten en cuba vamos a eliminar varias cosas que aqui en este pais no se estilan y para nivel internacional si quisiera algo mas robusto y usable al dia de mañana"
@@ -30,3 +30,5 @@ L4. user: "ok pero la web si no quiero tocal el disenno original que tiene y la 
 L5. user: "perfecto puedes empezar la impelmentacion pero no subas nada hasta que revisemos"
 L6. user choices: existing users asked once on entry; extra Cuba hides = Reportes, Simulador y Liquidar deudas (Patrimonio stays).
 L7. evidence (prod, read-only): 11 users, 9 houses; zero rows in credit_cards, cuotas, loans, investments, assets, recurring_transactions.
+
+L8. T4 evidence (inline): backend jest 47 suites/422 tests, tsc clean, nest build OK; web jest 32/147, tsc clean, lint 0 errors; mobile jest 48/380, tsc clean. Clients switched from PUT /users/:id (needs users:edit) to the new self-service PATCH /auth/profile. Native review is DUE (assess: nativeRisk high, auth hot path, 1192 lines) and NOT run: needs user consent. Nothing pushed.
