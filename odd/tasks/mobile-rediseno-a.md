@@ -13,7 +13,7 @@ S7. "no subas nada hasta que revisemos" — commits on the feature branch only.
 
 ## Tasks
 - [x] R1 (S4,S5) Navigation shell: MainTabs 4 destinations + center register button, Presupuesto tab, move Gastos/Deudas stacks under Más, re-point every navigate() to moved routes, Registrar opens MovimientoForm modal. Route: inline (worker failed to start: duplicate gentle-pi extension conflict on `codemode`). Commit: dad55a9
-- [ ] R2 (S2,S3,S6) Inicio (DashboardScreen) per artboard 01. Route: worker. Commit: -
+- [x] R2 (S2,S3,S6) Inicio (DashboardScreen) per artboard 01. Route: inline. Commit: 15316aa
 - [ ] R3 (S2,S5,S6) Movimientos list + Registrar form per artboards 02-03. Route: worker. Commit: -
 - [ ] R4 (S2,S6) Presupuesto + Metas per artboards 04, 06. Route: worker. Commit: -
 - [ ] R5 (S2,S6) Más + Tarjetas, Cuotas, Fondo, Patrimonio, Vencimientos, Perfil, Deudas per artboards 05,07-13. Route: worker. Commit: -
@@ -30,3 +30,5 @@ L7. user: "si puedes avanzar con el redisenno"
 L8. agent decision (flag to user): keep native keyboard in Registrar instead of the artboard's custom keypad, to preserve decimal and multi-currency input.
 
 L9. R1 evidence: tsc clean; jest 49 suites/385 tests (MasScreen tests updated: Presupuesto left Más, 10 destinations; new navigation/__tests__/MainTabs.test.tsx: 4 tabs, no Gastos/Deudas tabs, center button opens MovimientoForm). Incident: an earlier `npm install --no-save --no-package-lock react-dom react-native-web` drifted react-test-renderer to 19.3.1 and broke jest; fixed with `npm ci` (node_modules only, package.json/lock untouched). Web harness deps must be re-added respecting the lockfile.
+
+L10. R2 evidence: tsc clean; jest 49/385. Hero = brand blue card with white ring + 'Te quedan este mes' + per-day line; removed the Disponible and Fondo Emergencia stat cards (Disponible duplicated the hero; Fondo lives in Más); added 'Últimos movimientos' (3 latest of the month, new query ['transactions-recent']). Kept advisory, Ingresos/Gastos, debt health, vencimientos row, cards, cuotas. Not yet checked visually (web harness pending).
