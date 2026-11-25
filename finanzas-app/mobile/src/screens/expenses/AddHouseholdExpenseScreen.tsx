@@ -33,6 +33,7 @@ const createStyles = (c: ThemeColors) =>
   StyleSheet.create({
     flex: { flex: 1 },
     form: { gap: 16 },
+    hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: c.onSurfaceVariant },
     fieldLabel: { fontFamily: fonts.semibold, fontSize: 12, color: c.onSurfaceVariant, marginBottom: 8, letterSpacing: 0.3 },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
@@ -197,6 +198,9 @@ export default function AddHouseholdExpenseScreen() {
       <Screen edges={['bottom']} underTabBar={false} contentStyle={styles.content}>
         <Reveal index={0}>
           <Card style={styles.form}>
+            <Text style={styles.hint}>
+              Detalle de los gastos del hogar por lugar (mercado, salidas, shopper). Para un ingreso o un gasto general, usa Movimiento con el botón +.
+            </Text>
             <TextField
               label="Descripción"
               accessibilityLabel="Descripción"
@@ -290,7 +294,7 @@ export default function AddHouseholdExpenseScreen() {
             style={styles.cancel}
           />
           <Button
-            label={isEditing ? 'Guardar cambios' : 'Registrar gasto'}
+            label={isEditing ? 'Guardar cambios' : 'Registrar gasto del hogar'}
             icon="checkmark-outline"
             onPress={handleSubmit}
             loading={isPending}

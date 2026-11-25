@@ -43,13 +43,13 @@ export default function MasStack() {
       <Stack.Screen name="Perfil" component={ProfileScreen} options={{ headerTitle: '' }} />
       {/* Gastos del hogar (antes un tab): lista de compras y registro de gastos */}
       <Stack.Screen name="ShoppingList" component={ShoppingListScreen} options={{ title: 'Lista de Compras' }} />
-      <Stack.Screen name="ExpenseRegistry" component={ExpenseRegistryScreen} options={{ title: 'Gastos del Mes' }} />
+      <Stack.Screen name="ExpenseRegistry" component={ExpenseRegistryScreen} options={{ title: 'Gastos del hogar' }} />
       <Stack.Screen
         name="AddHouseholdExpense"
         component={AddHouseholdExpenseScreen}
         options={({ route }) => ({
           presentation: 'modal',
-          title: route.params?.expenseId ? 'Editar Gasto' : 'Registrar Gasto',
+          title: route.params?.expenseId ? 'Editar gasto del hogar' : 'Registrar gasto del hogar',
         })}
       />
     </Stack.Navigator>

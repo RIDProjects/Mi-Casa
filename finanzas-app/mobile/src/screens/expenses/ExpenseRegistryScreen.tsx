@@ -540,7 +540,7 @@ export default function ExpenseRegistryScreen() {
           />
         }
       />
-      <ActionBar label="Registrar gasto" onPress={() => navigation.navigate('AddHouseholdExpense', undefined)} />
+      <ActionBar label="Registrar gasto del hogar" onPress={() => navigation.navigate('AddHouseholdExpense', undefined)} />
     </Screen>
   );
 }

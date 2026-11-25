@@ -32,7 +32,7 @@ export const MAS_GROUPS: Group[] = [
   {
     title: 'Finanzas',
     entries: [
-      { label: 'Movimientos', hint: 'Todos tus ingresos y gastos', icon: 'swap-horizontal-outline', to: 'Movimientos', module: 'transacciones' },
+      { label: 'Movimientos', hint: 'Libro de todos tus ingresos y gastos', icon: 'swap-horizontal-outline', to: 'Movimientos', module: 'transacciones' },
       { label: 'Metas', hint: 'Tus metas de ahorro', icon: 'trophy-outline', to: 'MetasList', module: 'ahorros' },
       { label: 'Tarjetas de crédito', hint: 'Límites, saldos y uso', icon: 'card-outline', to: 'Tarjetas', module: 'tarjetas' },
       { label: 'Cuotas', hint: 'Compras a plazos', icon: 'layers-outline', to: 'Cuotas', module: 'cuotas' },
@@ -49,7 +49,7 @@ export const MAS_GROUPS: Group[] = [
     title: 'Hogar',
     entries: [
       { label: 'Lista de compras', hint: 'Compras del hogar', icon: 'cart-outline', to: 'ShoppingList', module: 'compras' },
-      { label: 'Registro de gastos', hint: 'Gastos fijos del hogar', icon: 'receipt-outline', to: 'ExpenseRegistry', module: 'registro-gastos' },
+      { label: 'Gastos del hogar', hint: 'Detalle por lugar: mercado, salidas, shopper', icon: 'receipt-outline', to: 'ExpenseRegistry', module: 'registro-gastos' },
     ],
   },
   {

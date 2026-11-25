@@ -38,7 +38,7 @@ describe('MasScreen', () => {
     ['Fondo de emergencia', 'FondoEmergencia'],
     ['Patrimonio', 'Patrimonio'],
     ['Lista de compras', 'ShoppingList'],
-    ['Registro de gastos', 'ExpenseRegistry'],
+    ['Gastos del hogar', 'ExpenseRegistry'],
     ['Vencimientos', 'Vencimientos'],
     ['Perfil y ajustes', 'Perfil'],
   ])('opens %s', (label, route) => {
@@ -61,7 +61,7 @@ describe('MasScreen', () => {
       for (const hidden of ['Tarjetas de crédito', 'Cuotas', 'Vencimientos']) {
         expect(screen.queryByLabelText(hidden)).toBeNull();
       }
-      for (const kept of ['Movimientos', 'Metas', 'Fondo de emergencia', 'Patrimonio', 'Lista de compras', 'Registro de gastos', 'Perfil y ajustes']) {
+      for (const kept of ['Movimientos', 'Metas', 'Fondo de emergencia', 'Patrimonio', 'Lista de compras', 'Gastos del hogar', 'Perfil y ajustes']) {
         expect(screen.getByLabelText(kept)).toBeTruthy();
       }
     });

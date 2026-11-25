@@ -43,6 +43,7 @@ const createStyles = (c: ThemeColors) =>
   StyleSheet.create({
     flex: { flex: 1 },
     form: { gap: 16 },
+    hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: c.onSurfaceVariant },
     label: { fontFamily: fonts.semibold, fontSize: 12, color: c.onSurfaceVariant, marginBottom: 6, letterSpacing: 0.3 },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
@@ -192,6 +193,9 @@ export default function MovimientoFormScreen() {
       <Screen edges={['bottom']}>
         <Reveal index={0}>
           <Card style={styles.form}>
+            <Text style={styles.hint}>
+              Para cualquier ingreso o gasto. Para el detalle de los gastos del hogar por lugar, usa Gastos del hogar en Más.
+            </Text>
             <View>
               <Text style={styles.label}>Tipo</Text>
               <Chips
