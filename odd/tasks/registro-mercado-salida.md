@@ -12,7 +12,7 @@ Design: design/registro-gastos-mercado-salidas/02-a-barra-rapida.html (user chos
 - S7: the Salidas-vs-budget comparison and totalCompras/totalSalidas keep their current meaning.
 
 ## Tasks
-- T1 backend: migration adds legacy column and sets all rows to Salidas; create/update accept only Salidas (default); no new table. S1 S2 S5 S7. Inline. Risk item 1 (rewrites stored data) -> own commit.
+- [x] T1 backend (commit 833a1c6): migration adds legacy column and sets all rows to Salidas; create/update accept only Salidas (default); no new table. S1 S2 S5 S7. Inline. Risk item 1 (rewrites stored data) -> own commit.
 - T2 web registro-gastos: remove the other categories from the form and filters, functional only. S1 S2.
 - T3 mobile: design A. Mercado adds PurchaseItems to the month list (existing API) with store; Salida creates a household expense; registry grouped Mercado/Salidas. S1 S3 S6.
 - T4 verify (tsc, jest, backend tests, migration up/down on a local copy), docs, record slice boundary. No push.
@@ -25,3 +25,4 @@ L4 (user answers): legacy data -> "Reasignarlos a Mercado o Salida"; storage -> 
 L5 (evidence): prod household_expenses = Otros 7, Salidas 4, Comida 3, Hogar 2, Ocio 1 (read-only query). Stored enum values stay 'Comida'/'Salidas' (UI label Mercado/Salida) to avoid renaming a contract web+mobile consume; revisit at review.
 L6 (assistant correction, verbatim to user): I said a household expense was one row and that the purchase concept did not exist. Wrong: the user's capture is the shopping-list add-item form, and PurchaseItem already stores producto, cantidad, precio, moneda and lugar; the registry already sums those as Mercado and lists manual expenses as Salidas/Otros. So the "tabla de compras con lineas" choice was moot. Re-asked; user chose: "Sin tabla nueva; antiguos a Salida (recomendada)".
 L7 (decision): DB enum values stay untouched (removing Postgres enum values is risky); the app only accepts Salidas. 'otros' in the month payload stays as an empty bucket for older clients.
+L8 (evidence, T1): RED 8 tests (7 removed categories + default Salidas) -> GREEN; backend tsc clean, jest 48 suites / 432 tests. Migration 1792700000000-HouseholdExpensesOnlySalidas tested up, down, up, up on a scratch Postgres with one row per old category: up -> all Salidas + legacyCategory kept; down -> exact original categories; re-up idempotent. NOT run on prod; needs a backup first.
