@@ -1,0 +1,30 @@
+# Rediseño visual móvil — dirección A (Pro-Ledger evolucionado)
+Branch: feat/mobile-rediseno-a (from feat/edicion-por-pais; keeps the edition filter). **Do NOT push, open PRs, deploy or run eas update until the user reviews.** OTA only: no new native modules (no react-native-svg, reanimated, linear-gradient, haptics, secure-store).
+Visual source of truth: design/mobile-desde-cero/ (artboards 01-13 light+dark, 14-17 editions). Tokens: finanzas-app/mobile/src/theme/tokens.ts (do not invent colors; the hero uses brand blue gradient approximated with a solid/two-tone View, no gradient lib).
+
+## Specs
+S1. "vamos a redisennar todo lo referente al visual de la parte mobile del sistema" — redesign the whole mobile visual.
+S2. "el a estaria bien" — direction A (Pro-Ledger evolved: blue hero with ring on Inicio, wider cards, grouped lists, 4 destinations + center register button).
+S3. "la verdad la app mobile tampoco quisiera perder el fondo" — keep `LedgerBackground` ("Libro contable") on every screen, unchanged.
+S4. Navigation (artboards 01, 05): bottom tabs = Inicio, Movimientos, [center ➕ Registrar], Presupuesto, Más. "Gastos" (lista de compras, registro de gastos) and "Deudas" stop being tabs and become entries in Más. Más keeps the edition filter (modules) and groups.
+S5. Registrar (artboard 02): the center ➕ opens the movement form from any tab. Keep ALL existing fields, validation, multi-currency and payment-method behavior of MovimientoForm; only the presentation changes (amount hero, category chips, budget-excess banner as in the artboard). Keep the native keyboard (no custom keypad) so decimal/multi-currency input keeps working.
+S6. Every screen listed in artboards 01-13 gets the A look in light AND dark: Inicio, Movimientos, Presupuesto, Más, Metas, Tarjetas, Cuotas, Fondo de emergencia, Patrimonio, Vencimientos, Perfil, Deudas. Existing behavior (data, forms, navigation, delete account, notifications, edition filter, country sheet) keeps working.
+S7. "no subas nada hasta que revisemos" — commits on the feature branch only.
+
+## Tasks
+- [ ] R1 (S4,S5) Navigation shell: MainTabs 4 destinations + center register button, Presupuesto tab, move Gastos/Deudas stacks under Más, re-point every navigate() to moved routes, Registrar opens MovimientoForm modal. Route: worker. Commit: -
+- [ ] R2 (S2,S3,S6) Inicio (DashboardScreen) per artboard 01. Route: worker. Commit: -
+- [ ] R3 (S2,S5,S6) Movimientos list + Registrar form per artboards 02-03. Route: worker. Commit: -
+- [ ] R4 (S2,S6) Presupuesto + Metas per artboards 04, 06. Route: worker. Commit: -
+- [ ] R5 (S2,S6) Más + Tarjetas, Cuotas, Fondo, Patrimonio, Vencimientos, Perfil, Deudas per artboards 05,07-13. Route: worker. Commit: -
+- [ ] R6 (S1,S7) Integration: jest + tsc, web harness check light/dark, differential check of navigation, no push. Route: inline. Commit: -
+
+## Log
+L1. user: "vamos a redisennar todo lo referente al visual de la parte mobile del sistema"
+L2. user: "quiero que olvides lo anterior y vamso a empezar desde cero con todo el redisenno" -> new design mobile-desde-cero; choice: explore both brand directions.
+L3. user: "el a estaria bien ahora muestrame el modo claro y el oscuro"
+L4. user: "quedate solo con lo ultimo y mustrame cada ventana por separado" / "y los que estan en el mas tambien"
+L5. user: "la verdad la app mobile tampoco quisiera perder el fondo"
+L6. user: "perfecto puedes empezar la impelmentacion pero no subas nada hasta que revisemos" (edition feature, same rule applies here)
+L7. user: "si puedes avanzar con el redisenno"
+L8. agent decision (flag to user): keep native keyboard in Registrar instead of the artboard's custom keypad, to preserve decimal and multi-currency input.
