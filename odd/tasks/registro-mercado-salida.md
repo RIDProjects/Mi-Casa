@@ -6,16 +6,16 @@ Design: design/registro-gastos-mercado-salidas/02-a-barra-rapida.html (user chos
 - S1: "el registro de gastos sale de lo presupuestado en compras que son compras de mercado salidas y otros, esos otros los vamos a eliminar de todo el sistema ya que los registraremos en movimientos" -> only two household types remain: Mercado and Salida. Transporte, Hogar, Salud, Ocio, Shopper, Otros disappear from creation, filters, summaries, web and mobile.
 - S2: "para los gastos de la compra o comida son mercado o salida no va a haber mas" -> no other type may be created.
 - S3: "dame un hibrido entre a y b" / "me quedo con el a" -> mobile form is design A: segment Mercado | Salida, product bar (Producto, cantidad 1, Precio CUP) + store/place field, running list of lines, total of the purchase, budget remaining, "Guardar compra". Salida: lugar, monto, fecha, nota, "Guardar salida".
-- S4: user chose "Tabla de compras con lineas": a Mercado purchase stores its lines (producto, cantidad, precio) in a child table; the header row stays in household_expenses so summaries and budget keep working.
-- S5: user chose "Reasignarlos a Mercado o Salida" for the 17 prod rows (Otros 7, Salidas 4, Comida 3, Hogar 2, Ocio 1). Proposed mapping, to confirm at review: Comida/Hogar/Otros/Shopper/Transporte/Salud -> Mercado; Salidas/Ocio -> Salida. Keep the original value in a legacy column so it is reversible.
+- S4 (revised, L6): NO new table. "Mercado" is the monthly shopping list that already exists (PurchaseList by month, PurchaseItem: name, quantity, unitPrice, currency, lugar). The mobile Mercado form adds products to that list with their store; household_expenses keeps only manual Salidas.
+- S5 (revised, L6): the 17 prod rows (Otros 7, Salidas 4, Comida 3, Hogar 2, Ocio 1) all become Salida; the original category is kept in a new legacy column so it is reversible. User chose "Sin tabla nueva; antiguos a Salida".
 - S6: budget overrun warns but never blocks saving; saving a Mercado purchase with no lines is disabled with a reason.
 - S7: the Salidas-vs-budget comparison and totalCompras/totalSalidas keep their current meaning.
 
 ## Tasks
-- T1 backend: lines table + migration (remap, legacy column, enum narrowed), DTO lines, totals, tests. S1 S2 S4 S5 S7. Route: inline. Risk item 1 (rewrites stored data) -> own commit.
-- T2 web registro-gastos: only Mercado/Salida, functional change only (no visual redesign). S1 S2.
-- T3 mobile: design A form + registry grouped Mercado/Salidas, types. S1 S3 S6.
-- T4 verify (tsc, jest, backend tests, local migration up/down on a copy), docs, record slice boundary. No push.
+- T1 backend: migration adds legacy column and sets all rows to Salidas; create/update accept only Salidas (default); no new table. S1 S2 S5 S7. Inline. Risk item 1 (rewrites stored data) -> own commit.
+- T2 web registro-gastos: remove the other categories from the form and filters, functional only. S1 S2.
+- T3 mobile: design A. Mercado adds PurchaseItems to the month list (existing API) with store; Salida creates a household expense; registry grouped Mercado/Salidas. S1 S3 S6.
+- T4 verify (tsc, jest, backend tests, migration up/down on a local copy), docs, record slice boundary. No push.
 
 ## Log
 L1 (user, verbatim): "es que el registrar gastos deberia ser como [captura: Producto / 1 / Precio CUP / Tienda-lugar] esto ya que no es tanto registrar un gasto como registrar una compra de alimentos o algo asi puedes buscar referencias para revisar eso"
@@ -23,3 +23,5 @@ L2 (user): "por ejemplo el registro de gastos sale de lo presupuestado en compra
 L3 (user): "dame un hibrido entre a y b" -> then "me quedo con el a"
 L4 (user answers): legacy data -> "Reasignarlos a Mercado o Salida"; storage -> "Tabla de compras con líneas"
 L5 (evidence): prod household_expenses = Otros 7, Salidas 4, Comida 3, Hogar 2, Ocio 1 (read-only query). Stored enum values stay 'Comida'/'Salidas' (UI label Mercado/Salida) to avoid renaming a contract web+mobile consume; revisit at review.
+L6 (assistant correction, verbatim to user): I said a household expense was one row and that the purchase concept did not exist. Wrong: the user's capture is the shopping-list add-item form, and PurchaseItem already stores producto, cantidad, precio, moneda and lugar; the registry already sums those as Mercado and lists manual expenses as Salidas/Otros. So the "tabla de compras con lineas" choice was moot. Re-asked; user chose: "Sin tabla nueva; antiguos a Salida (recomendada)".
+L7 (decision): DB enum values stay untouched (removing Postgres enum values is risky); the app only accepts Salidas. 'otros' in the month payload stays as an empty bucket for older clients.
