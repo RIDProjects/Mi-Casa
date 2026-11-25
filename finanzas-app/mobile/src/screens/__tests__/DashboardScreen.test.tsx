@@ -78,7 +78,8 @@ describe('DashboardScreen', () => {
     expect(await screen.findByText('+US$ 1,500.00')).toBeTruthy();
     expect(screen.getByText('US$ 2,000.00')).toBeTruthy();
     expect(screen.getByText('US$ 500.00')).toBeTruthy();
-    expect(screen.getByText('US$ 750.00')).toBeTruthy();
+    expect(screen.getByText(/por día/)).toBeTruthy();
+    expect(screen.queryByText('Fondo Emergencia')).toBeNull();
     expect(screen.getByText('25%')).toBeTruthy();
     expect(screen.getByText('75.0%')).toBeTruthy();
     expect(screen.getByText(/Ana/)).toBeTruthy();
@@ -124,7 +125,6 @@ describe('DashboardScreen', () => {
     renderDashboard();
     expect(await screen.findByText('+US$ 0.00')).toBeTruthy();
     expect(screen.getByText('0%')).toBeTruthy();
-    expect(screen.getByText('—')).toBeTruthy();
     expect(screen.getByText(/Aún no hay movimientos/)).toBeTruthy();
     expect(screen.queryByText('Ingresos vs Gastos')).toBeNull();
     expect(screen.queryByText('Tarjetas de crédito')).toBeNull();
@@ -133,7 +133,7 @@ describe('DashboardScreen', () => {
   it('warns when expenses exceed income and caps the ring at 100%', async () => {
     mockApi({ summary: nested(100, 250, -150) });
     renderDashboard();
-    expect((await screen.findAllByText('US$ -150.00')).length).toBe(2);
+    expect((await screen.findAllByText('US$ -150.00')).length).toBe(1);
     expect(screen.getByText('100%')).toBeTruthy();
     expect(screen.getByText(/gastando más de lo que ingresas/)).toBeTruthy();
   });

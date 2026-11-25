@@ -8,6 +8,7 @@ import { summaryService } from '../services/summary.service';
 import { notificationsService } from '../services/notifications.service';
 import { creditCardsService } from '../services/creditCards.service';
 import { cuotasService } from '../services/cuotas.service';
+import { transactionsService } from '../services/transactions.service';
 import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useAuth } from '../context/AuthContext';
 import { hasModule } from '../utils/modules';
@@ -16,6 +17,7 @@ import { fonts, radius, Tone, toneInk, toneTint } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { RootStackParamList } from '../navigation/types';
 import { formatMoney } from '../utils/currency';
+import { parseLocalDate } from '../utils/dates';
 import { Card, ErrorState, ProgressBar, ProgressRing, Reveal, Screen, Skeleton } from '../components/ui';
 import { StatCard } from '../components/common/StatCard';
 import { DebtHealthCard } from '../components/common/DebtHealthCard';
@@ -58,8 +60,25 @@ const createStyles = (c: ThemeColors) =>
       borderColor: c.surface,
     },
     bellBadgeText: { fontFamily: fonts.bold, color: c.surface, fontSize: 10 },
+    hero: { backgroundColor: c.brand, borderRadius: radius.lg, padding: 18, overflow: 'hidden' },
+    heroGlow: { position: 'absolute', top: -70, right: -50, width: 190, height: 190, borderRadius: 95, backgroundColor: 'rgba(255,255,255,0.10)' },
     heroRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     heroText: { flex: 1, gap: 4 },
+    heroEyebrow: { fontFamily: fonts.semibold, color: 'rgba(255,255,255,0.82)', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.8 },
+    heroBig: { fontFamily: fonts.title, color: c.onBrand, fontSize: 36, letterSpacing: -1 },
+    heroSub: { fontFamily: fonts.medium, color: 'rgba(255,255,255,0.88)', fontSize: 13 },
+    heroRingBase: { position: 'absolute', width: 84, height: 84, borderRadius: 42, borderWidth: 9, borderColor: 'rgba(255,255,255,0.25)' },
+    heroRingValue: { fontFamily: fonts.title, color: c.onBrand, fontSize: 18 },
+    heroRingCaption: { fontFamily: fonts.medium, color: 'rgba(255,255,255,0.82)', fontSize: 10 },
+    recentHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    recentLink: { fontFamily: fonts.semibold, color: c.brand, fontSize: 13 },
+    recentRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56 },
+    recentIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    recentText: { flex: 1 },
+    recentTitle: { fontFamily: fonts.semibold, color: c.onSurface, fontSize: 15 },
+    recentMeta: { fontFamily: fonts.regular, color: c.onSurfaceVariant, fontSize: 12, marginTop: 1 },
+    recentAmount: { fontFamily: fonts.title, fontSize: 15 },
+    recentDivider: { height: 1, backgroundColor: c.border },
     eyebrow: {
       fontFamily: fonts.semibold,
       color: c.onSurfaceVariant,
@@ -181,6 +200,14 @@ export default function DashboardScreen() {
     retry: 1,
   });
 
+  const { data: monthTransactions = [] } = useQuery({
+    queryKey: ['transactions-recent', now.getFullYear(), now.getMonth() + 1],
+    refetchInterval: pollInterval,
+    queryFn: () => transactionsService.getByMonth(now.getFullYear(), now.getMonth() + 1),
+    staleTime: 0,
+    retry: 1,
+  });
+
   const { data: debtHealth } = useQuery({
     queryKey: ['debt-health'],
     refetchInterval: pollInterval,
@@ -226,6 +253,19 @@ export default function DashboardScreen() {
 
   const showSummary = !isLoading && !isError;
 
+  const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+  const perDay = balance > 0 && daysLeft > 0 ? balance / daysLeft : 0;
+  const recent = [...monthTransactions]
+    .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0))
+    .slice(0, 3);
+  const relativeDay = (iso: string): string => {
+    const date = parseLocalDate(iso);
+    const diff = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
+    if (diff === 0) return 'Hoy';
+    if (diff === 1) return 'Ayer';
+    return `${date.getDate()} ${MONTH_NAMES[date.getMonth()].slice(0, 3).toLowerCase()}`;
+  };
+
   return (
     <Screen refreshing={refreshing} onRefresh={onRefresh}>
       <Reveal index={0}>
@@ -269,32 +309,32 @@ export default function DashboardScreen() {
       {showSummary && (
         <>
           <Reveal index={1}>
-            <Card accent={toneInk(colors, balanceTone)}>
+            <View style={styles.hero}>
+              <View style={styles.heroGlow} pointerEvents="none" />
               <View style={styles.heroRow}>
                 <View style={styles.heroText}>
-                  <Text style={styles.eyebrow}>Disponible del mes</Text>
-                  <Text
-                    style={[styles.heroAmount, { color: toneInk(colors, balanceTone) }]}
-                    numberOfLines={1}
-                    adjustsFontSizeToFit
-                  >
+                  <Text style={styles.heroEyebrow}>{isBalancePositive ? 'Te quedan este mes' : 'Te pasaste este mes'}</Text>
+                  <Text style={styles.heroBig} numberOfLines={1} adjustsFontSizeToFit>
                     {isBalancePositive ? '+' : ''}{fmt(balance)}
                   </Text>
+                  {perDay > 0 ? (
+                    <Text style={styles.heroSub}>{fmt(perDay)} por día · faltan {daysLeft} {daysLeft === 1 ? 'día' : 'días'}</Text>
+                  ) : null}
                   {summary?.savingsRate != null && (
-                    <Text style={styles.heroMeta}>
-                      Tasa de ahorro{' '}
-                      <Text style={{ fontFamily: fonts.bold, color: toneInk(colors, summary.savingsRate >= 0 ? 'ok' : 'danger') }}>
-                        {summary.savingsRate.toFixed(1)}%
-                      </Text>
+                    <Text style={styles.heroSub}>
+                      Tasa de ahorro <Text style={{ fontFamily: fonts.bold }}>{summary.savingsRate.toFixed(1)}%</Text>
                     </Text>
                   )}
                 </View>
-                <ProgressRing value={usedRatio} size={84} thickness={9} color={toneInk(colors, ringTone)}>
-                  <Text style={styles.ringValue}>{usedPct}%</Text>
-                  <Text style={styles.ringCaption}>usado</Text>
-                </ProgressRing>
+                <View style={{ width: 84, height: 84, alignItems: 'center', justifyContent: 'center' }}>
+                  <View style={styles.heroRingBase} />
+                  <ProgressRing value={usedRatio} size={84} thickness={9} color={colors.onBrand}>
+                    <Text style={styles.heroRingValue}>{usedPct}%</Text>
+                    <Text style={styles.heroRingCaption}>usado</Text>
+                  </ProgressRing>
+                </View>
               </View>
-            </Card>
+            </View>
           </Reveal>
 
           <Reveal index={2}>
@@ -313,15 +353,6 @@ export default function DashboardScreen() {
             <View style={styles.row}>
               <StatCard title="Ingresos" value={fmt(totalIngresos)} icon="trending-up-outline" tone="ok" />
               <StatCard title="Gastos" value={fmt(totalGastos)} icon="trending-down-outline" tone="danger" />
-            </View>
-            <View style={styles.row}>
-              <StatCard title="Disponible" value={fmt(balance)} icon="wallet-outline" tone={isBalancePositive ? 'info' : 'danger'} />
-              <StatCard
-                title="Fondo Emergencia"
-                value={emergencyFund > 0 ? fmt(emergencyFund) : '—'}
-                icon="shield-checkmark-outline"
-                tone="warn"
-              />
             </View>
           </Reveal>
         </>
@@ -350,6 +381,42 @@ export default function DashboardScreen() {
           </View>
         </Card>
       </Reveal>
+      )}
+
+      {recent.length > 0 && (
+        <Reveal index={5} style={styles.section}>
+          <View style={styles.recentHead}>
+            <Text style={styles.sectionTitle}>Últimos movimientos</Text>
+            <Pressable onPress={() => navigation.navigate('MainTabs', { screen: 'Movimientos' })} accessibilityRole="link" accessibilityLabel="Ver todos los movimientos" hitSlop={8}>
+              <Text style={styles.recentLink}>Ver todos</Text>
+            </Pressable>
+          </View>
+          <Card padded={false} style={{ paddingHorizontal: 16 }}>
+            {recent.map((tx, i) => {
+              const isIncome = tx.tipo !== 'gasto';
+              const tone: Tone = isIncome ? 'ok' : 'info';
+              return (
+                <View key={tx.id}>
+                  {i > 0 ? <View style={styles.recentDivider} /> : null}
+                  <View style={styles.recentRow}>
+                    <View style={[styles.recentIcon, { backgroundColor: toneTint(colors, tone) }]}>
+                      <Ionicons name={isIncome ? 'arrow-down-outline' : 'arrow-up-outline'} size={19} color={toneInk(colors, tone)} />
+                    </View>
+                    <View style={styles.recentText}>
+                      <Text style={styles.recentTitle} numberOfLines={1}>{tx.concepto}</Text>
+                      <Text style={styles.recentMeta} numberOfLines={1}>
+                        {relativeDay(tx.fecha)}{tx.categoria ? ` · ${tx.categoria}` : ''}
+                      </Text>
+                    </View>
+                    <Text style={[styles.recentAmount, { color: isIncome ? toneInk(colors, 'ok') : colors.onSurface }]}>
+                      {isIncome ? '+' : '−'}{fmt(Number(tx.monto))}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })}
+          </Card>
+        </Reveal>
       )}
 
       {showCards && creditCards.some((card) => card.tipo !== 'debit') && (
