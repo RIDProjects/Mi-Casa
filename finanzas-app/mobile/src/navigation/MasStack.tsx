@@ -9,7 +9,6 @@ import ProfileScreen from '../screens/ProfileScreen';
 import ShoppingListScreen from '../screens/expenses/ShoppingListScreen';
 import ExpenseRegistryScreen from '../screens/expenses/ExpenseRegistryScreen';
 import AddHouseholdExpenseScreen from '../screens/expenses/AddHouseholdExpenseScreen';
-import BudgetStack from './BudgetStack';
 
 const Stack = createNativeStackNavigator<MasStackParamList>();
 
@@ -31,8 +30,6 @@ export default function MasStack() {
       }}
     >
       <Stack.Screen name="MasHome" component={MasScreen} options={{ headerShown: false }} />
-      {/* BudgetStack brings its own navigator and headers */}
-      <Stack.Screen name="Presupuesto" component={BudgetStack} options={{ headerShown: false }} />
       {/* MetasScreen ya renderiza su propio header */}
       <Stack.Screen name="MetasList" component={MetasScreen} options={{ headerTitle: '' }} />
       <Stack.Screen

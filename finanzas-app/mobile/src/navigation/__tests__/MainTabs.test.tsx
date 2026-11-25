@@ -12,8 +12,8 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 let mockUser: any = { id: '1' };
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 jest.mock('../../screens/DashboardScreen', () => () => null);
-jest.mock('../../screens/MovimientosScreen', () => () => null);
 jest.mock('../DebtsStack', () => () => null);
+jest.mock('../BudgetStack', () => () => null);
 jest.mock('../MasStack', () => () => null);
 
 const Stack = createNativeStackNavigator();
@@ -36,15 +36,15 @@ const renderTabs = () =>
 describe('MainTabs', () => {
   it('shows the four destinations of the A design', () => {
     renderTabs();
-    for (const label of ['Inicio', 'Movimientos', 'Deudas', 'Más']) {
+    for (const label of ['Inicio', 'Deudas', 'Presupuesto', 'Más']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
   });
 
-  it('no longer has Gastos or Presupuesto as tabs (they live in Más)', () => {
+  it('no longer has Gastos or Movimientos as tabs (they live in Más)', () => {
     renderTabs();
     expect(screen.queryByText('Gastos')).toBeNull();
-    expect(screen.queryByText('Presupuesto')).toBeNull();
+    expect(screen.queryByText('Movimientos')).toBeNull();
   });
 
   describe('center register button', () => {

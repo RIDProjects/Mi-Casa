@@ -387,7 +387,7 @@ export default function DashboardScreen() {
         <Reveal index={5} style={styles.section}>
           <View style={styles.recentHead}>
             <Text style={styles.sectionTitle}>Últimos movimientos</Text>
-            <Pressable onPress={() => navigation.navigate('MainTabs', { screen: 'Movimientos' })} accessibilityRole="link" accessibilityLabel="Ver todos los movimientos" hitSlop={8}>
+            <Pressable onPress={() => navigation.navigate('Movimientos')} accessibilityRole="link" accessibilityLabel="Ver todos los movimientos" hitSlop={8}>
               <Text style={styles.recentLink}>Ver todos</Text>
             </Pressable>
           </View>

@@ -27,9 +27,10 @@ interface Routes {
   cuotas?: any[];
   summaryFails?: boolean;
   debtHealth?: any;
+  transactions?: any[];
 }
 
-const mockApi = ({ summary, notifications = [], cards = [], cuotas = [], summaryFails, debtHealth }: Routes) => {
+const mockApi = ({ summary, notifications = [], cards = [], cuotas = [], summaryFails, debtHealth, transactions = [] }: Routes) => {
   mockGet.mockImplementation((url: string) => {
     if (url === '/summary') {
       return summaryFails ? Promise.reject(new Error('boom')) : Promise.resolve({ data: summary });
@@ -37,6 +38,7 @@ const mockApi = ({ summary, notifications = [], cards = [], cuotas = [], summary
     if (url === '/notifications') return Promise.resolve({ data: notifications });
     if (url === '/credit-cards') return Promise.resolve({ data: cards });
     if (url === '/cuotas') return Promise.resolve({ data: cuotas });
+    if (url === '/transactions') return Promise.resolve({ data: transactions });
     if (url === '/summary/debt-health') return Promise.resolve({ data: debtHealth ?? { status: 'sin_deudas' } });
     return Promise.resolve({ data: [] });
   });
@@ -83,6 +85,44 @@ describe('DashboardScreen', () => {
     expect(screen.getByText('25%')).toBeTruthy();
     expect(screen.getByText('75.0%')).toBeTruthy();
     expect(screen.getByText(/Ana/)).toBeTruthy();
+  });
+
+  describe('recent movements', () => {
+    const today = new Date();
+    const iso = (offset: number) => {
+      const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - offset);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    it('lists the 3 latest movements and links to the full list', async () => {
+      mockApi({
+        summary: nested(2000, 500, 1500),
+        transactions: [
+          { id: 't1', tipo: 'gasto', concepto: 'Mercado', categoria: 'Comida', monto: 40, fecha: iso(0) },
+          { id: 't2', tipo: 'ingreso_fijo', concepto: 'Salario', categoria: null, monto: 1000, fecha: iso(1) },
+          { id: 't3', tipo: 'gasto', concepto: 'Farmacia', categoria: 'Salud', monto: 10, fecha: iso(2) },
+          { id: 't4', tipo: 'gasto', concepto: 'Viejo', categoria: 'Otros', monto: 5, fecha: iso(3) },
+        ],
+      });
+      renderDashboard();
+      expect(await screen.findByText('Últimos movimientos')).toBeTruthy();
+      expect(screen.getByText('Mercado')).toBeTruthy();
+      expect(screen.getByText('Hoy · Comida')).toBeTruthy();
+      expect(screen.getByText('Ayer')).toBeTruthy();
+      expect(screen.getByText('Salario')).toBeTruthy();
+      expect(screen.getByText('Farmacia')).toBeTruthy();
+      expect(screen.queryByText('Viejo')).toBeNull();
+
+      fireEvent.press(screen.getByLabelText('Ver todos los movimientos'));
+      expect(mockNavigate).toHaveBeenCalledWith('Movimientos');
+    });
+
+    it('hides the section when there are no movements', async () => {
+      mockApi({ summary: nested(100, 20, 80) });
+      renderDashboard();
+      await screen.findByText('+US$ 80.00');
+      expect(screen.queryByText('Últimos movimientos')).toBeNull();
+    });
   });
 
   it('shows the debt health verdict when there are debts', async () => {

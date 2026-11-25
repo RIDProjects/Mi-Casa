@@ -32,7 +32,7 @@ export const MAS_GROUPS: Group[] = [
   {
     title: 'Finanzas',
     entries: [
-      { label: 'Presupuesto', hint: 'Ingresos, categorías y metas del mes', icon: 'pie-chart-outline', to: 'Presupuesto', module: 'presupuesto' },
+      { label: 'Movimientos', hint: 'Todos tus ingresos y gastos', icon: 'swap-horizontal-outline', to: 'Movimientos', module: 'transacciones' },
       { label: 'Metas', hint: 'Tus metas de ahorro', icon: 'trophy-outline', to: 'MetasList', module: 'ahorros' },
       { label: 'Tarjetas de crédito', hint: 'Límites, saldos y uso', icon: 'card-outline', to: 'Tarjetas', module: 'tarjetas' },
       { label: 'Cuotas', hint: 'Compras a plazos', icon: 'layers-outline', to: 'Cuotas', module: 'cuotas' },

@@ -31,7 +31,7 @@ describe('MasScreen', () => {
   });
 
   it.each([
-    ['Presupuesto', 'Presupuesto'],
+    ['Movimientos', 'Movimientos'],
     ['Metas', 'MetasList'],
     ['Tarjetas de crédito', 'Tarjetas'],
     ['Cuotas', 'Cuotas'],
@@ -47,9 +47,9 @@ describe('MasScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith(route);
   });
 
-  it('exposes exactly the ten destinations (Deudas is a tab now)', () => {
+  it('exposes exactly the ten destinations (Deudas and Presupuesto are tabs now)', () => {
     expect(MAS_GROUPS.flatMap((g) => g.entries).length).toBe(10);
-    expect(MAS_GROUPS.flatMap((g) => g.entries).some((e) => e.label === 'Deudas')).toBe(false);
+    expect(MAS_GROUPS.flatMap((g) => g.entries).some((e) => e.label === 'Deudas' || e.label === 'Presupuesto')).toBe(false);
   });
 
   describe('edition by country', () => {
@@ -61,7 +61,7 @@ describe('MasScreen', () => {
       for (const hidden of ['Tarjetas de crédito', 'Cuotas', 'Vencimientos']) {
         expect(screen.queryByLabelText(hidden)).toBeNull();
       }
-      for (const kept of ['Presupuesto', 'Metas', 'Fondo de emergencia', 'Patrimonio', 'Lista de compras', 'Registro de gastos', 'Perfil y ajustes']) {
+      for (const kept of ['Movimientos', 'Metas', 'Fondo de emergencia', 'Patrimonio', 'Lista de compras', 'Registro de gastos', 'Perfil y ajustes']) {
         expect(screen.getByLabelText(kept)).toBeTruthy();
       }
     });
