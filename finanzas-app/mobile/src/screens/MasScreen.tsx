@@ -32,7 +32,7 @@ export const MAS_GROUPS: Group[] = [
   {
     title: 'Finanzas',
     entries: [
-      { label: 'Presupuesto', hint: 'Ingresos, categorías y metas del mes', icon: 'pie-chart-outline', to: 'Presupuesto', module: 'presupuesto' },
+      { label: 'Deudas', hint: 'Saldos y prioridad de pago', icon: 'people-outline', to: 'DebtsSummary', module: 'deudas' },
       { label: 'Metas', hint: 'Tus metas de ahorro', icon: 'trophy-outline', to: 'MetasList', module: 'ahorros' },
       { label: 'Tarjetas de crédito', hint: 'Límites, saldos y uso', icon: 'card-outline', to: 'Tarjetas', module: 'tarjetas' },
       { label: 'Cuotas', hint: 'Compras a plazos', icon: 'layers-outline', to: 'Cuotas', module: 'cuotas' },
@@ -43,6 +43,13 @@ export const MAS_GROUPS: Group[] = [
     entries: [
       { label: 'Fondo de emergencia', hint: 'Cobertura en meses', icon: 'shield-checkmark-outline', to: 'FondoEmergencia', module: 'fondo-emergencia' },
       { label: 'Patrimonio', hint: 'Activos, pasivos y evolución', icon: 'trending-up-outline', to: 'Patrimonio', module: 'patrimonio' },
+    ],
+  },
+  {
+    title: 'Hogar',
+    entries: [
+      { label: 'Lista de compras', hint: 'Compras del hogar', icon: 'cart-outline', to: 'ShoppingList', module: 'compras' },
+      { label: 'Registro de gastos', hint: 'Gastos fijos del hogar', icon: 'receipt-outline', to: 'ExpenseRegistry', module: 'registro-gastos' },
     ],
   },
   {

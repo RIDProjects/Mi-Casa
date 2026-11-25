@@ -1,0 +1,53 @@
+import { render, fireEvent, screen } from '@testing-library/react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { Text } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { ThemeProvider } from '../../theme/ThemeContext';
+import MainTabs from '../MainTabs';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('../../screens/DashboardScreen', () => () => null);
+jest.mock('../../screens/MovimientosScreen', () => () => null);
+jest.mock('../BudgetStack', () => () => null);
+jest.mock('../MasStack', () => () => null);
+
+const Stack = createNativeStackNavigator();
+const FormStub = () => <Text>formulario-movimiento</Text>;
+
+const renderTabs = () =>
+  render(
+    <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
+      <ThemeProvider>
+        <NavigationContainer>
+          <Stack.Navigator screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="MainTabs" component={MainTabs} />
+            <Stack.Screen name="MovimientoForm" component={FormStub} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      </ThemeProvider>
+    </SafeAreaProvider>,
+  );
+
+describe('MainTabs', () => {
+  it('shows the four destinations of the A design', () => {
+    renderTabs();
+    for (const label of ['Inicio', 'Movimientos', 'Presupuesto', 'Más']) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('no longer has Gastos or Deudas as tabs', () => {
+    renderTabs();
+    expect(screen.queryByText('Gastos')).toBeNull();
+    expect(screen.queryByText('Deudas')).toBeNull();
+  });
+
+  it('opens the movement form from the center register button', () => {
+    renderTabs();
+    fireEvent.press(screen.getByLabelText('Registrar movimiento'));
+    expect(screen.getByText('formulario-movimiento')).toBeTruthy();
+  });
+});

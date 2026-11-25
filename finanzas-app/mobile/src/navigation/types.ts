@@ -17,12 +17,12 @@ export type RootStackParamList = {
   PrivacyPolicy: undefined;
 };
 
-// Bottom tabs (5 tabs: Inicio, Gastos, Movimientos, Deudas, Más)
+// Bottom tabs: Inicio, Movimientos, [Registrar = center button, not a screen], Presupuesto, Más
 export type MainTabParamList = {
   Dashboard: undefined;
-  Expenses: NavigatorScreenParams<GastosStackParamList>;
   Movimientos: undefined;
-  Deudas: NavigatorScreenParams<DebtsStackParamList>;
+  Registrar: undefined;
+  Presupuesto: NavigatorScreenParams<BudgetStackParamList>;
   Mas: NavigatorScreenParams<MasStackParamList>;
 };
 
@@ -33,12 +33,11 @@ export type GastosStackParamList = {
   AddHouseholdExpense: { expenseId?: string } | undefined;
 };
 
-// Stack del tab "Más": hub + Presupuesto + Metas + Perfil
+// Stack del tab "Más": hub + Metas + Perfil + Gastos del hogar + Deudas
 export type MasStackParamList = {
   MasHome: undefined;
-  Presupuesto: NavigatorScreenParams<BudgetStackParamList>;
   Perfil: undefined;
-} & MetasStackParamList;
+} & MetasStackParamList & GastosStackParamList & DebtsStackParamList;
 
 // Stack del tab de Deudas
 export type DebtsStackParamList = {
