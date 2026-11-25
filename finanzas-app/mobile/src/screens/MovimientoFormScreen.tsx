@@ -9,7 +9,7 @@ import { PaymentMethod, TransactionPayload, TransactionType } from '../types';
 import { RootStackParamList } from '../navigation/types';
 import { parseLocalDate, todayLocalISO } from '../utils/dates';
 import { useThemedStyles } from '../theme/ThemeContext';
-import { fonts, radius } from '../theme/tokens';
+import { fonts } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { Button, Card, Reveal, Screen, TextField } from '../components/ui';
 
@@ -46,18 +46,18 @@ const createStyles = (c: ThemeColors) =>
     label: { fontFamily: fonts.semibold, fontSize: 12, color: c.onSurfaceVariant, marginBottom: 6, letterSpacing: 0.3 },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
-      paddingHorizontal: 14,
+      paddingHorizontal: 16,
       minHeight: 40,
       alignItems: 'center',
       justifyContent: 'center',
-      borderRadius: radius.md,
-      borderWidth: 1.5,
+      borderRadius: 99,
+      borderWidth: 1,
       borderColor: c.border,
       backgroundColor: c.surfaceContainer,
     },
-    chipActive: { borderColor: c.brand, backgroundColor: c.panel },
+    chipActive: { borderColor: c.brand, backgroundColor: c.brand },
     chipText: { fontFamily: fonts.medium, fontSize: 13, color: c.onSurfaceVariant },
-    chipTextActive: { color: c.onSurface, fontFamily: fonts.semibold },
+    chipTextActive: { color: c.onBrand, fontFamily: fonts.semibold },
     errorText: { fontFamily: fonts.medium, fontSize: 12, color: c.dangerInk, marginTop: 6 },
     actions: { flexDirection: 'row', gap: 12, marginTop: 8 },
     cancel: { flex: 1 },
