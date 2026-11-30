@@ -178,17 +178,17 @@ export default function EmergencyFundPage() {
             return (
               <div key={f.id} onClick={() => setSelectedFund(f)}
                 className={`bg-surface-container-lowest rounded-xl shadow-sm border border-outline-variant cursor-pointer p-4 transition-all hover:shadow-md ${selectedFund?.id === f.id || (!selectedFund && funds[0]?.id === f.id) ? 'ring-2 ring-primary-container' : ''}`}>
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <PiggyBank size={18} className="text-primary" />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                    <PiggyBank size={18} className="text-primary shrink-0" />
                     <span className="text-sm font-semibold text-on-surface">{f.name}</span>
                     {f.budgetSynced && (
-                      <span className="ml-2 px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-upper text-label-upper">
+                      <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-upper text-label-upper">
                         Sincronizado con el presupuesto
                       </span>
                     )}
                   </div>
-                  <div onClick={e => e.stopPropagation()}>
+                  <div className="shrink-0" onClick={e => e.stopPropagation()}>
                     {(canEdit || canDelete) ? (
                       <ActionButtons
                         onEdit={canEdit ? () => handleEdit(f) : undefined}
