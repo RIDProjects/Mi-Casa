@@ -94,6 +94,19 @@ describe('MercadoPurchaseForm', () => {
     expect(mockAddItem).toHaveBeenNthCalledWith(2, 'l1', { name: 'Aceite', quantity: 1, unitPrice: 1200, currency: 'CUP', lugar: 'Mercado Agropecuario' });
   });
 
+  it('keeps the currency of each line, so one purchase can mix CUP and USD', async () => {
+    renderForm();
+    await screen.findByText('Aún no hay productos');
+    await addLine('Arroz', '1', '520');
+    fireEvent.press(screen.getByText('USD'));
+    await addLine('Leche', '2', '3');
+    expect(screen.getByText('520.00 CUP + US$ 6.00')).toBeTruthy();
+    fireEvent.press(screen.getByText('Guardar compra'));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(mockAddItem).toHaveBeenNthCalledWith(1, 'l1', expect.objectContaining({ name: 'Arroz', currency: 'CUP' }));
+    expect(mockAddItem).toHaveBeenNthCalledWith(2, 'l1', expect.objectContaining({ name: 'Leche', currency: 'USD', unitPrice: 3, quantity: 2 }));
+  });
+
   it('creates the month list first when it does not exist yet', async () => {
     mockGetLists.mockResolvedValue([]);
     mockCreateList.mockResolvedValue({ id: 'new' });

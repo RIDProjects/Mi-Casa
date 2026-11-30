@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { purchasesService } from '../../services/purchases.service';
-import { formatMoney } from '../../utils/currency';
+import { formatMoney, formatCurrencyTotals } from '../../utils/currency';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
 import type { ThemeColors } from '../../theme/tokens';
@@ -14,6 +14,7 @@ interface DraftLine {
   name: string;
   quantity: number;
   unitPrice: number;
+  currency: string;
 }
 
 interface Props {
@@ -90,7 +91,10 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
 
   const effectiveMoneda = moneda || monedaLocal;
   const currencyCodes = monedas.length > 0 ? monedas : monedaLocal ? [monedaLocal] : [];
-  const purchaseTotal = lines.reduce((sum, l) => sum + l.quantity * l.unitPrice, 0);
+  // Each line keeps the currency it was entered in; only local-currency lines count against the budget.
+  const purchaseTotal = lines
+    .filter((l) => l.currency === monedaLocal)
+    .reduce((sum, l) => sum + l.quantity * l.unitPrice, 0);
 
   // Budget numbers only make sense in the house currency: items in another
   // currency cannot be converted on the phone, so they are left out.
@@ -98,8 +102,7 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
   const spent = (monthList?.items ?? [])
     .filter((i) => !i.currency || i.currency === monedaLocal)
     .reduce((sum, i) => sum + Number(i.quantity) * Number(i.unitPrice), 0);
-  const inLocal = effectiveMoneda === monedaLocal;
-  const afterPurchase = budget - spent - (inLocal ? purchaseTotal : 0);
+  const afterPurchase = budget - spent - purchaseTotal;
 
   const addLine = () => {
     const name = producto.trim();
@@ -113,7 +116,7 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
       return;
     }
     const quantity = parseInt(cantidad, 10) || 1;
-    setLines((prev) => [...prev, { key: Date.now() + prev.length, name, quantity, unitPrice }]);
+    setLines((prev) => [...prev, { key: Date.now() + prev.length, name, quantity, unitPrice, currency: effectiveMoneda }]);
     setProducto('');
     setCantidad('1');
     setPrecio('');
@@ -133,7 +136,7 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
           name: line.name,
           quantity: line.quantity,
           unitPrice: line.unitPrice,
-          currency: effectiveMoneda || undefined,
+          currency: line.currency || undefined,
           lugar: lugar.trim() || undefined,
         });
         setLines((prev) => prev.filter((l) => l.key !== line.key));
@@ -157,10 +160,10 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
           <View style={styles.budgetTop}>
             <Text style={styles.label}>Presupuesto de compras</Text>
             <Text style={styles.budgetValue}>
-              {formatMoney(spent + (inLocal ? purchaseTotal : 0), monedaLocal)} de {formatMoney(budget, monedaLocal)}
+              {formatMoney(spent + purchaseTotal, monedaLocal)} de {formatMoney(budget, monedaLocal)}
             </Text>
           </View>
-          <ProgressBar value={(spent + (inLocal ? purchaseTotal : 0)) / budget} tone={afterPurchase < 0 ? 'danger' : 'info'} height={6} />
+          <ProgressBar value={(spent + purchaseTotal) / budget} tone={afterPurchase < 0 ? 'danger' : 'info'} height={6} />
           {afterPurchase < 0 ? (
             <Text style={[styles.budgetNote, styles.budgetOver]}>
               Esta compra supera el presupuesto de compras por {formatMoney(-afterPurchase, monedaLocal)}. Puedes guardarla igualmente.
@@ -197,10 +200,10 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
               <View style={styles.lineBody}>
                 <Text style={styles.lineName}>{l.name}</Text>
                 <Text style={styles.lineMeta}>
-                  {l.quantity} × {formatMoney(l.unitPrice, effectiveMoneda)}
+                  {l.quantity} × {formatMoney(l.unitPrice, l.currency)}
                 </Text>
               </View>
-              <Text style={styles.lineTotal}>{formatMoney(l.quantity * l.unitPrice, effectiveMoneda)}</Text>
+              <Text style={styles.lineTotal}>{formatMoney(l.quantity * l.unitPrice, l.currency)}</Text>
               <TouchableOpacity
                 style={styles.remove}
                 onPress={() => removeLine(l.key)}
@@ -282,7 +285,7 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
 
       <View style={styles.totalRow}>
         <Text style={styles.label}>Total de la compra</Text>
-        <Text style={styles.total}>{formatMoney(purchaseTotal, effectiveMoneda)}</Text>
+        <Text style={styles.total}>{formatCurrencyTotals(lines, monedaLocal)}</Text>
       </View>
       {lines.length === 0 && <Text style={styles.reason}>Agrega al menos un producto para guardar</Text>}
       <Button
