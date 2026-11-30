@@ -202,9 +202,9 @@ export default function EmergencyFundPage() {
                   </div>
                 </div>
                 {!f.budgetSynced && canEdit && (
-                  <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-surface-container px-3 py-2" onClick={e => e.stopPropagation()}>
+                  <div className="mt-2 flex flex-col items-start gap-2 rounded-lg bg-surface-container px-3 py-2" onClick={e => e.stopPropagation()}>
                     <p className="text-xs text-on-surface-variant">Este fondo usa categorías manuales. Puedes tomarlas de los gastos fijos del presupuesto.</p>
-                    <button type="button" disabled={syncMut.isLoading} onClick={() => syncMut.mutate(f.id)} className="btn-secondary text-xs py-1.5 px-3 shrink-0 disabled:opacity-50">
+                    <button type="button" disabled={syncMut.isLoading} onClick={() => syncMut.mutate(f.id)} className="btn-secondary text-xs py-1.5 px-3 disabled:opacity-50">
                       Sincronizar con el presupuesto
                     </button>
                   </div>
