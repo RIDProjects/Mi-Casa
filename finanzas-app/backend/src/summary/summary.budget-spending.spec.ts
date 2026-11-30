@@ -80,6 +80,17 @@ describe('SummaryService.getBudgetSpending', () => {
     expect(r.unassigned).toBe(50);
   });
 
+  it('counts a spend once when two budget categories share the same name', async () => {
+    const { service } = build({
+      categories: [{ id: 'a', name: 'Salud' }, { id: 'b', name: 'salud' }, { id: 'c', name: 'Comida' }],
+      transactions: [tx('Salud', 3000)],
+      compras: 1000,
+    });
+    const r = await service.getBudgetSpending(HOUSE, MONTH);
+    expect(r.categories.map((c) => c.spent)).toEqual([3000, 0, 1000]);
+    expect(r.total).toBe(4000);
+  });
+
   it('rounds to two decimals', async () => {
     const { service } = build({ transactions: [tx('Salud', 0.1), tx('Salud', 0.2)] });
     const r = await service.getBudgetSpending(HOUSE, MONTH);

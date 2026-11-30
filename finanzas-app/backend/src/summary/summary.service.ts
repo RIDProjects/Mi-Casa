@@ -353,7 +353,7 @@ export class SummaryService {
    * Real spend of a month per budget category, in the house local currency.
    *
    * A budget category gets the month's `gasto` movements whose category has the same name
-   * (case and spaces ignored). The category named "Comida" also gets the month's market
+   * (case and spaces ignored; with duplicate names, the first category). The category named "Comida" also gets the month's market
    * purchases and Salidas, because the shopping and outings budget lines live inside it.
    * Anything that matches no budget category is reported as `unassigned`.
    * Read-only: nothing is stored.
@@ -375,11 +375,14 @@ export class SummaryService {
     ]);
 
     const categories: { id: string; name: string }[] = (budgets[0] as any)?.categories ?? [];
-    const spentByName = new Map<string, number>();
+    // Two categories can share a name: the spend goes to the first one only, so it is never counted twice.
+    const firstIdByName = new Map<string, string>();
+    for (const c of categories) if (!firstIdByName.has(norm(c.name))) firstIdByName.set(norm(c.name), c.id);
+    const spentById = new Map<string, number>();
     let unassigned = 0;
     const add = (name: string, amount: number) => {
-      const key = norm(name);
-      if (categories.some((c) => norm(c.name) === key)) spentByName.set(key, (spentByName.get(key) ?? 0) + amount);
+      const id = firstIdByName.get(norm(name));
+      if (id) spentById.set(id, (spentById.get(id) ?? 0) + amount);
       else unassigned += amount;
     };
 
@@ -394,7 +397,7 @@ export class SummaryService {
     const rows = categories.map((c) => ({
       categoryId: c.id,
       name: c.name,
-      spent: round2(spentByName.get(norm(c.name)) ?? 0),
+      spent: round2(spentById.get(c.id) ?? 0),
     }));
     const total = round2(rows.reduce((s, r) => s + r.spent, 0) + unassigned);
     return { month, categories: rows, unassigned: round2(unassigned), total };
