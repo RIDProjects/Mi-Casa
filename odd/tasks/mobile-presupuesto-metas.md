@@ -10,7 +10,7 @@ Design: design/mobile-desde-cero/04-presupuesto.html and 06-metas.html (+ the 'P
 - S5: no data is deleted or changed; web is not redesigned.
 
 ## Tasks
-- T1 backend: SummaryService.getBudgetSpending + GET /summary/budget-spending?month=YYYY-MM, with tests. S1 S4. Route: inline (no worker: delegation infra broken). Risk: none (additive read endpoint).
+- [x] T1 backend (commit 2057602): SummaryService.getBudgetSpending + GET /summary/budget-spending?month=YYYY-MM, with tests. S1 S4. Route: inline (no worker: delegation infra broken). Risk: none (additive read endpoint).
 - T2 mobile: types + service + Presupuesto screen (S2). S1 S2.
 - T3 mobile: Metas screen (S3). S3.
 - T4 verify: backend/mobile tsc + jest, seed check with the demo data, rebuild web harness with --clear and verify the served bundle. No push.
@@ -19,3 +19,4 @@ Design: design/mobile-desde-cero/04-presupuesto.html and 06-metas.html (+ the 'P
 L1 (user): "okok ya recorde puedes continuar" (after reviewing design/mobile-desde-cero) -> continue with R4.
 L2 (user choice, verbatim option): "Aspecto + gasto real por categoría".
 L3 (evidence): explorer subagent unavailable (duplicate gentle-pi extension "codemode" conflict); explored inline. BudgetService cannot depend on HouseholdExpensesService (circular: household depends on budget), so the aggregation lives in SummaryService, which already injects budget, transactions and household services. The client already computes the budgeted amount per category (categoryMonthlyTotal), so the endpoint only returns real spend.
+L4 (evidence, T1): RED (suite did not compile: method missing) -> GREEN. SummaryService.getBudgetSpending(houseId, month) + GET /summary/budget-spending?month=AAAA-MM (current month by default, 400 on bad format, 403 without house). Tests: 8 service cases (name match ignoring case/spaces, income ignored, Comida also gets purchases+Salidas, unassigned bucket, no Comida category, no budget, 2-decimal rounding, bad month, no house) + controller route. backend tsc clean, jest 49 suites / 441 tests.
