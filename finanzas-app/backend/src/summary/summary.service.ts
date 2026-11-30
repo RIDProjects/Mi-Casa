@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { BudgetService } from '../budget/budget.service';
 import { DebtsService } from '../debts/debts.service';
 import { CreditCardsService, isCreditCard } from '../credit-cards/credit-cards.service';
@@ -347,5 +347,56 @@ export class SummaryService {
     const badgeColor = score >= 81 ? 'green' : score >= 61 ? 'blue' : score >= 41 ? 'amber' : 'red';
 
     return { score, badge, badgeColor, breakdown };
+  }
+
+  /**
+   * Real spend of a month per budget category, in the house local currency.
+   *
+   * A budget category gets the month's `gasto` movements whose category has the same name
+   * (case and spaces ignored). The category named "Comida" also gets the month's market
+   * purchases and Salidas, because the shopping and outings budget lines live inside it.
+   * Anything that matches no budget category is reported as `unassigned`.
+   * Read-only: nothing is stored.
+   */
+  async getBudgetSpending(houseId: string, month: string) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month ?? '')) {
+      throw new BadRequestException('El mes debe tener el formato AAAA-MM');
+    }
+    if (!houseId) return { month, categories: [], unassigned: 0, total: 0 };
+
+    const [year, monthNumber] = month.split('-').map(Number);
+    const norm = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+
+    const [budgets, transactions, household] = await Promise.all([
+      this.budgetService.findByHouse(houseId, 1),
+      this.transactionsService.findByMonth(houseId, year, monthNumber),
+      this.householdExpensesService.getMonthData(houseId, month),
+    ]);
+
+    const categories: { id: string; name: string }[] = (budgets[0] as any)?.categories ?? [];
+    const spentByName = new Map<string, number>();
+    let unassigned = 0;
+    const add = (name: string, amount: number) => {
+      const key = norm(name);
+      if (categories.some((c) => norm(c.name) === key)) spentByName.set(key, (spentByName.get(key) ?? 0) + amount);
+      else unassigned += amount;
+    };
+
+    for (const t of transactions) {
+      if (t.tipo !== 'gasto') continue;
+      add(t.categoria ?? '', Number(t.monto) || 0);
+    }
+    // Market purchases and Salidas belong to the "Comida" budget category.
+    const foodExtra = (Number(household?.totalCompras) || 0) + (Number(household?.totalSalidas) || 0);
+    if (foodExtra > 0) add('Comida', foodExtra);
+
+    const rows = categories.map((c) => ({
+      categoryId: c.id,
+      name: c.name,
+      spent: round2(spentByName.get(norm(c.name)) ?? 0),
+    }));
+    const total = round2(rows.reduce((s, r) => s + r.spent, 0) + unassigned);
+    return { month, categories: rows, unassigned: round2(unassigned), total };
   }
 }

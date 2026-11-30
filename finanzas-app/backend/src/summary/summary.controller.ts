@@ -6,6 +6,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { User } from '../database/entities/user.entity';
 import { Request as ExpressRequest } from 'express';
 import { requireHouseId } from '../common/utils/resolve-house-id';
+import { currentMonthInAppTimezone } from '../common/dates';
 
 interface AuthRequest extends ExpressRequest {
   user: User;
@@ -42,6 +43,11 @@ export class SummaryController {
   @Get('debt-health')
   getDebtHealth(@Request() req: AuthRequest) {
     return this.debtHealthService.getDebtHealth(requireHouseId(req.user));
+  }
+
+  @Get('budget-spending')
+  getBudgetSpending(@Request() req: AuthRequest, @Query('month') month?: string) {
+    return this.summaryService.getBudgetSpending(requireHouseId(req.user), month ?? currentMonthInAppTimezone());
   }
 
   @Get('health-score')
