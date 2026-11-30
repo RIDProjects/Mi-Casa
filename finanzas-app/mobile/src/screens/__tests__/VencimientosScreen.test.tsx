@@ -67,4 +67,50 @@ describe('VencimientosScreen', () => {
     expect(screen.getByText('Laptop')).toBeTruthy();
     expect(screen.getByText('21 días')).toBeTruthy();
   });
+
+  describe('groups and filters (design 11)', () => {
+    const mixed = [
+      { type: 'credit_card', name: 'Tarjeta Metro', amount: 3890, dueDate: '2026-11-28', daysUntilDue: 3 },
+      { type: 'cuota', name: 'Celular', amount: 2800, dueDate: '2026-12-02', daysUntilDue: 7 },
+      { type: 'cuota', name: 'Refrigerador', amount: 2500, dueDate: '2026-12-05', daysUntilDue: 10 },
+      { type: 'loan', name: 'Préstamo a Carlos', amount: 5000, dueDate: '2026-12-15', daysUntilDue: 20 },
+    ];
+
+    it('splits the bills into "Esta semana" (up to 7 days) and "Después", each with its subtotal', async () => {
+      getBills.mockResolvedValue(mixed);
+      renderScreen();
+      expect(await screen.findByText('Esta semana')).toBeTruthy();
+      expect(screen.getByText('Después')).toBeTruthy();
+      expect(screen.getByText('US$ 6,690.00')).toBeTruthy();
+      expect(screen.getByText('US$ 7,500.00')).toBeTruthy();
+    });
+
+    it('shows only the groups that have bills', async () => {
+      getBills.mockResolvedValue([mixed[3]]);
+      renderScreen();
+      expect(await screen.findByText('Después')).toBeTruthy();
+      expect(screen.queryByText('Esta semana')).toBeNull();
+    });
+
+    it('filters by type and recomputes the subtotals', async () => {
+      getBills.mockResolvedValue(mixed);
+      renderScreen();
+      await screen.findByText('Esta semana');
+      fireEvent.press(screen.getByText('Cuotas'));
+      expect(screen.getByText('Celular')).toBeTruthy();
+      expect(screen.getByText('Refrigerador')).toBeTruthy();
+      expect(screen.queryByText('Tarjeta Metro')).toBeNull();
+      expect(screen.queryByText('Préstamo a Carlos')).toBeNull();
+      expect(screen.getAllByText('US$ 2,800.00').length).toBeGreaterThan(0);
+      fireEvent.press(screen.getByText('Todos'));
+      expect(screen.getByText('Tarjeta Metro')).toBeTruthy();
+    });
+
+    it('offers no filter chips when every bill is of the same type', async () => {
+      getBills.mockResolvedValue([mixed[1], mixed[2]]);
+      renderScreen();
+      await screen.findByText('Celular');
+      expect(screen.queryByText('Todos')).toBeNull();
+    });
+  });
 });

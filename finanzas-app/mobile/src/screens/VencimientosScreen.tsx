@@ -1,4 +1,5 @@
-import { View, Text, StyleSheet, FlatList, RefreshControl } from 'react-native';
+import { useState } from 'react';
+import { View, Text, StyleSheet, FlatList, RefreshControl, TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
 import { summaryService } from '../services/summary.service';
@@ -16,6 +17,18 @@ const TYPE_ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   loan: 'business-outline',
   cuota: 'receipt-outline',
 };
+
+// Filter chips of the design: bill type -> label ("Deudas" are the loans).
+const TYPE_FILTERS: { key: string; label: string }[] = [
+  { key: 'credit_card', label: 'Tarjetas' },
+  { key: 'cuota', label: 'Cuotas' },
+  { key: 'loan', label: 'Deudas' },
+];
+
+/** Bills due within this many days go in the "Esta semana" group. */
+const WEEK_DAYS = 7;
+
+type Row = { kind: 'header'; key: string; title: string; total: number } | { kind: 'bill'; key: string; bill: UpcomingBill };
 
 function urgencyTone(daysUntilDue: number): Tone {
   if (daysUntilDue <= 3) return 'danger';
@@ -39,6 +52,14 @@ const createStyles = (c: ThemeColors) =>
     rowDate: { fontFamily: fonts.regular, color: c.onSurfaceVariant, fontSize: 12 },
     rowRight: { alignItems: 'flex-end', gap: 2 },
     rowAmount: { fontFamily: fonts.title, color: c.onSurface, fontSize: 14 },
+    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 4 },
+    chip: { paddingHorizontal: 14, minHeight: 36, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md, borderWidth: 1.5, borderColor: c.border, backgroundColor: c.surfaceContainer },
+    chipActive: { borderColor: c.brand, backgroundColor: c.panel },
+    chipText: { fontFamily: fonts.medium, color: c.onSurfaceVariant, fontSize: 13 },
+    chipTextActive: { color: c.onSurface, fontFamily: fonts.semibold },
+    groupHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', paddingTop: 6 },
+    groupTitle: { fontFamily: fonts.semibold, color: c.onSurfaceVariant, fontSize: 12, textTransform: 'uppercase', letterSpacing: 0.8 },
+    groupTotal: { fontFamily: fonts.title, color: c.onSurface, fontSize: 15 },
     rowDays: { fontFamily: fonts.semibold, fontSize: 11 },
   });
 
@@ -103,6 +124,23 @@ export default function VencimientosScreen() {
   });
 
   const { refreshing, onRefresh } = useManualRefresh(refetch);
+  const fmt = useMoney();
+  const [filter, setFilter] = useState<string | null>(null);
+
+  // Chips only for the types that exist, and only when there is something to choose between.
+  const presentFilters = TYPE_FILTERS.filter((f) => bills.some((b) => b.type === f.key));
+  const shown = filter ? bills.filter((b) => b.type === filter) : bills;
+  const week = shown.filter((b) => b.daysUntilDue <= WEEK_DAYS);
+  const later = shown.filter((b) => b.daysUntilDue > WEEK_DAYS);
+  const sum = (list: UpcomingBill[]) => list.reduce((s, b) => s + Number(b.amount || 0), 0);
+  const rows: Row[] = [];
+  const addGroup = (id: string, title: string, list: UpcomingBill[]) => {
+    if (list.length === 0) return;
+    rows.push({ kind: 'header', key: `h-${id}`, title, total: sum(list) });
+    list.forEach((bill, i) => rows.push({ kind: 'bill', key: `${bill.type}-${bill.name}-${id}-${i}`, bill }));
+  };
+  addGroup('week', 'Esta semana', week);
+  addGroup('later', 'Después', later);
 
   if (isLoading) {
     return (
@@ -128,13 +166,40 @@ export default function VencimientosScreen() {
   return (
     <Screen scroll={false} edges={['bottom']}>
       <FlatList
-        data={bills}
-        keyExtractor={(item, index) => `${item.type}-${item.name}-${index}`}
-        renderItem={({ item, index }) => (
-          <Reveal index={Math.min(index, 7)}>
-            <BillRow bill={item} />
-          </Reveal>
-        )}
+        data={rows}
+        keyExtractor={(item) => item.key}
+        renderItem={({ item, index }) =>
+          item.kind === 'header' ? (
+            <View style={styles.groupHeader}>
+              <Text style={styles.groupTitle}>{item.title}</Text>
+              <Text style={styles.groupTotal}>{fmt(item.total)}</Text>
+            </View>
+          ) : (
+            <Reveal index={Math.min(index, 7)}>
+              <BillRow bill={item.bill} />
+            </Reveal>
+          )
+        }
+        ListHeaderComponent={
+          presentFilters.length > 1 ? (
+            <View style={styles.chipRow}>
+              {[{ key: null as string | null, label: 'Todos' }, ...presentFilters].map((f) => {
+                const active = filter === f.key;
+                return (
+                  <TouchableOpacity
+                    key={f.label}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() => setFilter(f.key)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{f.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : undefined
+        }
         contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl
