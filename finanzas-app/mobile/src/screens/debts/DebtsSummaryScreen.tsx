@@ -14,6 +14,8 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { summaryService } from '../../services/summary.service';
+import { DebtHealthCard } from '../../components/common/DebtHealthCard';
 import { debtsService } from '../../services/debts.service';
 import { Debt } from '../../types';
 import { useMoney } from '../../hooks/useMoney';
@@ -150,6 +152,14 @@ export default function DebtsSummaryScreen() {
   });
 
   // What is owed to me applied against the debts I owe by priority; the uncovered part reaches the budget.
+  const { data: debtHealth } = useQuery({
+    queryKey: ['debt-health'],
+    refetchInterval: pollInterval,
+    queryFn: summaryService.getDebtHealth,
+    staleTime: 0,
+    retry: 1,
+  });
+
   const { data: offset } = useQuery({
     queryKey: ['debts-offset'],
     refetchInterval: pollInterval,
@@ -340,6 +350,12 @@ export default function DebtsSummaryScreen() {
           </View>
         </Card>
       </Reveal>
+
+      {debtHealth && debtHealth.status !== 'sin_deudas' && (
+        <Reveal index={2}>
+          <DebtHealthCard data={debtHealth} fmt={fmt} />
+        </Reveal>
+      )}
 
       {offset && offset.items.length > 0 ? (
         <Reveal index={2}>

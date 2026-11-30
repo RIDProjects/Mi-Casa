@@ -2,6 +2,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { netWorthService } from '../services/netWorth.service';
 import { NetWorthAsset, NetWorthHistoryPoint, NetWorthLiability } from '../types';
+import { currentMonthLocal } from '../utils/dates';
 import { useMoney } from '../hooks/useMoney';
 import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
@@ -21,6 +22,14 @@ const signedMoney = (amount: number, fmt: (amount: number) => string): string =>
   `${amount < 0 ? '-' : ''}${fmt(Math.abs(amount))}`;
 
 // "2026-10-01" -> "Oct 2026" (parsed from the string: no timezone shifts).
+/** Net worth now minus last month's snapshot (the month right before the current one); null if there is none. */
+const changeSinceLastMonth = (netWorth: number, points: NetWorthHistoryPoint[], currentMonth: string): number | null => {
+  const [year, month] = currentMonth.split('-').map(Number);
+  const previous = month === 1 ? `${year - 1}-12` : `${year}-${String(month - 1).padStart(2, '0')}`;
+  const last = points.find((p) => String(p.month).slice(0, 7) === previous);
+  return last ? netWorth - toNumber(last.netWorth) : null;
+};
+
 const monthLabel = (month: string): string => {
   const [year, monthNumber] = String(month ?? '').split('-');
   const name = MONTHS[Number(monthNumber) - 1];
@@ -179,6 +188,7 @@ export default function PatrimonioScreen() {
   const cashTotal = sum(cash);
   const totalDebts = liabilities.reduce((total, l) => total + toNumber(l.monto), 0);
   const netWorth = toNumber(overview.data?.summary?.netWorth);
+  const monthChange = changeSinceLastMonth(netWorth, history.data ?? [], currentMonthLocal());
   const isEmpty = assets.length === 0 && liabilities.length === 0;
 
   return (
@@ -204,6 +214,11 @@ export default function PatrimonioScreen() {
                 >
                   {signedMoney(netWorth, fmt)}
                 </Text>
+                {monthChange != null && (
+                  <Text style={[styles.heroSmall, { color: monthChange >= 0 ? colors.okInk : colors.dangerInk }]}>
+                    {`${monthChange >= 0 ? '+' : '-'}${fmt(Math.abs(monthChange))} este mes`}
+                  </Text>
+                )}
               </View>
               <View style={styles.heroRow}>
                 <View style={styles.heroCell}>

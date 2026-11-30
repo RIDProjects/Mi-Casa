@@ -20,6 +20,15 @@ jest.mock('../../services/debts.service', () => ({
   debtsService: { getAll: jest.fn(), getSummary: jest.fn(), getOffset: jest.fn(), markAsPaid: jest.fn(), delete: jest.fn() },
 }));
 
+jest.mock('../../services/summary.service', () => ({ summaryService: { getDebtHealth: jest.fn() } }));
+import { summaryService } from '../../services/summary.service';
+
+const healthSvc = summaryService as jest.Mocked<typeof summaryService>;
+const health = (over: any = {}) => ({
+  status: 'bien', debtToIncomePercent: 14, monthlyIncome: 1000, monthlyDebtService: 140, available: 300,
+  extraPayment: 100, totalBalance: 900, monthsToPayoff: 6, horizon: 'corto', feasible: true, lines: [], ...over,
+});
+
 const svc = debtsService as jest.Mocked<typeof debtsService>;
 
 const debt = (over: any = {}) => ({
@@ -41,6 +50,25 @@ describe('DebtsSummaryScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     svc.getOffset.mockResolvedValue({ owedToMe: 0, items: [], totalCovered: 0, totalPending: 0, remainingPool: 0 });
+    healthSvc.getDebtHealth.mockResolvedValue(null);
+  });
+
+  it('shows the debt-health verdict under the summary when there are debts', async () => {
+    svc.getAll.mockResolvedValue([debt({ id: 'a', personName: 'Alba', amount: 100, type: 'i_owe' })]);
+    svc.getSummary.mockResolvedValue({ totalTheyOweMe: 0, totalIOwe: 100, balance: -100 });
+    healthSvc.getDebtHealth.mockResolvedValue(health({ status: 'riesgo' }) as any);
+    renderScreen();
+    expect(await screen.findByText('Tus deudas están en riesgo')).toBeTruthy();
+  });
+
+  it('shows no verdict when the backend has none or there are no debts', async () => {
+    svc.getAll.mockResolvedValue([debt({ id: 'a', personName: 'Alba', amount: 100, type: 'i_owe' })]);
+    svc.getSummary.mockResolvedValue({ totalTheyOweMe: 0, totalIOwe: 100, balance: -100 });
+    healthSvc.getDebtHealth.mockResolvedValue(health({ status: 'sin_deudas' }) as any);
+    renderScreen();
+    await screen.findByText('Alba');
+    expect(screen.queryByText('Vas bien con tus deudas')).toBeNull();
+    expect(screen.queryByText('Tus deudas están en riesgo')).toBeNull();
   });
 
   it('shows the priority and coverage of each debt I owe and what passes to the budget', async () => {

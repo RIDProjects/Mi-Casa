@@ -13,6 +13,12 @@ jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 import PatrimonioScreen from '../PatrimonioScreen';
 import { netWorthService } from '../../services/netWorth.service';
 
+// Pin "today" so the month-over-month figure does not depend on the real date.
+jest.mock('../../utils/dates', () => ({
+  ...jest.requireActual('../../utils/dates'),
+  currentMonthLocal: () => '2026-11',
+}));
+
 jest.mock('../../services/netWorth.service', () => ({
   netWorthService: { getOverview: jest.fn(), getHistory: jest.fn() },
 }));
@@ -102,6 +108,28 @@ describe('PatrimonioScreen', () => {
     expect(screen.getByText('Banco X')).toBeTruthy();
     expect(screen.getByText('Tarjeta')).toBeTruthy();
     expect(screen.getByText('Crédito')).toBeTruthy();
+  });
+
+  it('shows how much the net worth changed since last month, with its sign', async () => {
+    svc.getOverview.mockResolvedValue(overview);
+    svc.getHistory.mockResolvedValue(history); // October 48,000; today 50,500
+    renderScreen();
+    expect(await screen.findByText('+US$ 2,500.00 este mes')).toBeTruthy();
+  });
+
+  it('shows a drop as a negative change', async () => {
+    svc.getOverview.mockResolvedValue(overview);
+    svc.getHistory.mockResolvedValue([{ month: '2026-10-01', netWorth: 60000, assets: 61000, liabilities: 1000 }]);
+    renderScreen();
+    expect(await screen.findByText('-US$ 9,500.00 este mes')).toBeTruthy();
+  });
+
+  it('shows no monthly change when last month is missing from the history', async () => {
+    svc.getOverview.mockResolvedValue(overview);
+    svc.getHistory.mockResolvedValue([{ month: '2026-09-01', netWorth: 46000, assets: 47000, liabilities: 1000 }]);
+    renderScreen();
+    await screen.findByText('Patrimonio neto');
+    expect(screen.queryByText(/este mes/)).toBeNull();
   });
 
   it('lists the history by month', async () => {
