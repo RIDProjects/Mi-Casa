@@ -317,6 +317,17 @@ export interface CreatePurchaseItemDto {
   status?: PurchaseStatus;
 }
 
+// ─── Budget spending ─────────────────────────────────────────────────────────
+
+/** Real spend of a month per budget category (GET /summary/budget-spending), in the house local currency. */
+export interface BudgetSpending {
+  month: string;
+  categories: { categoryId: string; name: string; spent: number }[];
+  /** Spend whose category matches no budget category. */
+  unassigned: number;
+  total: number;
+}
+
 // ─── Aggregations ────────────────────────────────────────────────────────────
 
 export interface CategoryTotal {
