@@ -109,6 +109,9 @@ export default function AddHouseholdExpenseScreen() {
       ? outings.total + parsedAmount - outings.budget
       : 0;
 
+  // Already over before this outing: say so, then how far over the month would be after saving.
+  const alreadyOver = outings?.budget != null && outings.total > outings.budget ? outings.total - outings.budget : 0;
+
   const notifyBudgetWarning = (saved?: HouseholdExpenseSaved) => {
     const warning = saved?.budgetWarning;
     if (warning) {
@@ -291,7 +294,9 @@ export default function AddHouseholdExpenseScreen() {
 
             {exceedBy > 0 && (
               <Text style={styles.warning}>
-                Con esta salida superarías el presupuesto por {formatMoney(exceedBy, monedaLocal)}. Puedes guardarla igualmente.
+                {alreadyOver > 0
+                  ? `El presupuesto de salidas ya está superado por ${formatMoney(alreadyOver, monedaLocal)}. Con esta salida el exceso sería de ${formatMoney(exceedBy, monedaLocal)}. Puedes guardarla igualmente.`
+                  : `Con esta salida superarías el presupuesto por ${formatMoney(exceedBy, monedaLocal)}. Puedes guardarla igualmente.`}
               </Text>
             )}
           </Card>

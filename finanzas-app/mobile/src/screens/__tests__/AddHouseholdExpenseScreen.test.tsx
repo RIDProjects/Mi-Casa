@@ -135,6 +135,18 @@ describe('AddHouseholdExpenseScreen', () => {
       outings: { items: [], total, budget: 120, remaining: 120 - total, exceeded: total > 120 },
     });
 
+    it('says the budget was already exceeded and how much the month would be over after this outing', async () => {
+      mockGetMonth.mockResolvedValue(budgetMonth(130));
+      renderForm();
+      await openSalida();
+      await screen.findByText('USD');
+      fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '38');
+      expect(screen.getByText(/ya está superado por US\$ 10\.00/)).toBeTruthy();
+      expect(screen.getByText(/el exceso sería de US\$ 48\.00/)).toBeTruthy();
+      expect(screen.queryByText(/Con esta salida superarías/)).toBeNull();
+    });
+
     it('warns live with the exceed amount but still saves, then alerts with budgetWarning', async () => {
       const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       mockGetMonth.mockResolvedValue(budgetMonth(100));
