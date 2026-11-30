@@ -14,7 +14,7 @@ Design: design/registro-gastos-mercado-salidas/02-a-barra-rapida.html (user chos
 ## Tasks
 - [x] T1 backend (commit 833a1c6): migration adds legacy column and sets all rows to Salidas; create/update accept only Salidas (default); no new table. S1 S2 S5 S7. Inline. Risk item 1 (rewrites stored data) -> own commit.
 - [x] T2 web registro-gastos (commit 59fc844): remove the other categories from the form and filters, functional only. S1 S2.
-- T3 mobile: design A. Mercado adds PurchaseItems to the month list (existing API) with store; Salida creates a household expense; registry grouped Mercado/Salidas. S1 S3 S6.
+- [x] T3 mobile (commit fcd5f42): design A. Mercado adds PurchaseItems to the month list (existing API) with store; Salida creates a household expense; registry grouped Mercado/Salidas. S1 S3 S6.
 - T4 verify (tsc, jest, backend tests, migration up/down on a local copy), docs, record slice boundary. No push.
 
 ## Log
@@ -27,3 +27,4 @@ L6 (assistant correction, verbatim to user): I said a household expense was one 
 L7 (decision): DB enum values stay untouched (removing Postgres enum values is risky); the app only accepts Salidas. 'otros' in the month payload stays as an empty bucket for older clients.
 L8 (evidence, T1): RED 8 tests (7 removed categories + default Salidas) -> GREEN; backend tsc clean, jest 48 suites / 432 tests. Migration 1792700000000-HouseholdExpensesOnlySalidas tested up, down, up, up on a scratch Postgres with one row per old category: up -> all Salidas + legacyCategory kept; down -> exact original categories; re-up idempotent. NOT run on prod; needs a backup first.
 L9 (evidence, T2): RED 2 tests (no Otros gastos section, no Categoría picker + saves as Salidas) -> GREEN; web tsc + next lint clean, jest 32 suites / 147 tests. Visual design untouched (only removed the Otros card, summary row and category select).
+L10 (evidence, T3): RED->GREEN. MercadoPurchaseForm.tsx (new, 8 tests): store + product lines (name, qty, price, currency), running total, budget-of-purchases bar with overrun warning that never blocks, disabled save with reason when no lines, saves lines into the month PurchaseList (creates it if missing), failed line keeps only unsaved lines. AddHouseholdExpenseScreen: segment Mercado|Salida (Mercado default; edit opens Salida), title via setOptions 'Registrar compra'/'Registrar salida', Salida has no category picker and always sends Salidas. ExpenseRegistryScreen: no Otros gastos section/row; ActionBar 'Registrar compra o salida'. mobile tsc clean, jest 51 suites / 406 tests. Not yet seen rendered (web harness in /tmp was wiped by macOS; rebuild pending, T4).
