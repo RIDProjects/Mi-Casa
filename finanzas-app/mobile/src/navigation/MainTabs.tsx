@@ -85,7 +85,7 @@ export default function MainTabs() {
   const pick = (choice: RegisterChoice) => {
     setChoosing(false);
     if (choice === 'movimiento') rootNavigation.navigate('MovimientoForm', undefined);
-    else rootNavigation.navigate('MainTabs', { screen: 'Mas', params: { screen: 'ShoppingList' } });
+    else rootNavigation.navigate('MainTabs', { screen: 'Mas', params: { screen: 'AddHouseholdExpense', initial: false } });
   };
 
   return (

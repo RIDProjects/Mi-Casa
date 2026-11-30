@@ -48,7 +48,8 @@ export const MAS_GROUPS: Group[] = [
   {
     title: 'Hogar',
     entries: [
-      { label: 'Lista de compras', hint: 'Compras del hogar', icon: 'cart-outline', to: 'ShoppingList', module: 'compras' },
+      { label: 'Registrar compra', hint: 'Tienda y productos con su precio', icon: 'add-circle-outline', to: 'AddHouseholdExpense', module: 'compras' },
+      { label: 'Lista de compras', hint: 'Lo que falta y lo que ya compraste', icon: 'cart-outline', to: 'ShoppingList', module: 'compras' },
       { label: 'Gastos del hogar', hint: 'Detalle por lugar: mercado, salidas, shopper', icon: 'receipt-outline', to: 'ExpenseRegistry', module: 'registro-gastos' },
     ],
   },
