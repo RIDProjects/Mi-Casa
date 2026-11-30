@@ -456,10 +456,6 @@ export default function ExpenseRegistryScreen() {
                 <Text style={styles.summaryRowLabel}>Salidas</Text>
                 <Text style={styles.summaryRowValue}>{formatMoney(outings!.total, monedaLocal)}</Text>
               </View>
-              <View style={styles.summaryRow}>
-                <Text style={styles.summaryRowLabel}>Otros gastos</Text>
-                <Text style={styles.summaryRowValue}>{formatMoney(otros!.total, monedaLocal)}</Text>
-              </View>
               <View style={[styles.summaryRow, styles.totalRow]}>
                 <Text style={styles.totalLabel}>TOTAL</Text>
                 <Text style={styles.totalValue}>{formatMoney(total, monedaLocal)}</Text>
@@ -498,7 +494,6 @@ export default function ExpenseRegistryScreen() {
       )}
 
       {hasSections && renderSection('section-salidas', 'Salidas', outings!.items, outings!.total, 'Sin salidas este mes')}
-      {hasSections && renderSection('section-otros', 'Otros gastos', otros!.items, otros!.total, 'Sin otros gastos este mes')}
 
       {rows.length > 0 && <Text style={styles.sectionTitle}>{hasSections ? 'Compras del mercado' : 'Gastos del mes'}</Text>}
     </View>
@@ -520,7 +515,7 @@ export default function ExpenseRegistryScreen() {
         )}
         ListHeaderComponent={ListHeader}
         ListEmptyComponent={
-          hasSections && outings!.items.length + otros!.items.length > 0 ? undefined : (
+          hasSections && outings!.items.length > 0 ? undefined : (
           <Card>
             <EmptyState
               icon="receipt-outline"
@@ -540,7 +535,7 @@ export default function ExpenseRegistryScreen() {
           />
         }
       />
-      <ActionBar label="Registrar gasto del hogar" onPress={() => navigation.navigate('AddHouseholdExpense', undefined)} />
+      <ActionBar label="Registrar compra o salida" onPress={() => navigation.navigate('AddHouseholdExpense', undefined)} />
     </Screen>
   );
 }
