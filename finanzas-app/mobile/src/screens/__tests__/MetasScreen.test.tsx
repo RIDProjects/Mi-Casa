@@ -59,6 +59,22 @@ describe('MetasScreen', () => {
     expect(screen.getByTestId('metas-skeleton')).toBeTruthy();
   });
 
+  it('shows how much is left and the target month, only for goals not yet reached', async () => {
+    mockGet.mockResolvedValue({
+      data: [
+        goal({ montoMeta: 1000, ahorrosActuales: 250, mesesParaAhorrarla: 6, createdAt: '2026-01-15T12:00:00.000Z' }),
+        goal({ id: 'g2', nombre: 'Laptop', montoMeta: 500, ahorrosActuales: 500, progress: 100, createdAt: '2026-01-15T12:00:00.000Z' }),
+        goal({ id: 'g3', nombre: 'Techo', montoMeta: 300, ahorrosActuales: 100, mesesParaAhorrarla: 0, createdAt: '' }),
+      ],
+    });
+    renderMetas();
+    expect(await screen.findByText('Faltan US$ 750.00 · jul 2026')).toBeTruthy();
+    // no plan length or no valid creation date: just what is left
+    expect(screen.getByText('Faltan US$ 200.00')).toBeTruthy();
+    // a reached goal says nothing about what is left
+    expect(screen.getAllByText(/^Faltan /)).toHaveLength(2);
+  });
+
   it('shows the summary, ring and goal cards', async () => {
     mockGet.mockResolvedValue({
       data: [
