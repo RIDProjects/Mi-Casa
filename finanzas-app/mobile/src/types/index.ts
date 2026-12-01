@@ -258,7 +258,8 @@ export interface HouseholdExpensesMonth {
    * backend builds predating this change. */
   monedaLocal?: string;
   /** Currencies available for this house's currency picker. */
-  monedas?: { code: string; symbol: string }[];
+  /** `tasa`: rate to the local currency (1 for the local one, null when unknown). */
+  monedas?: { code: string; symbol: string; tasa?: number | null }[];
 }
 
 // ─── Purchases (Lista de la Compra) ────────────────────────────────────────────

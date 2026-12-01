@@ -104,9 +104,12 @@ export default function AddHouseholdExpenseScreen() {
   // in outings.total) when the month has a budget.
   const outings = monthData?.outings;
   const parsedAmount = parseFloat(monto.replace(',', '.'));
+  // The budget is in the local currency, so an outing in another currency is converted with its
+  // rate; without a known rate there is nothing reliable to compare, so no warning.
+  const rate = effectiveMoneda === monedaLocal ? 1 : monedas.find((m) => m.code === effectiveMoneda)?.tasa ?? null;
   const exceedBy =
-    !isEditing && outings?.budget != null && parsedAmount > 0 && effectiveMoneda === monedaLocal
-      ? outings.total + parsedAmount - outings.budget
+    !isEditing && outings?.budget != null && parsedAmount > 0 && rate != null
+      ? outings.total + parsedAmount * rate - outings.budget
       : 0;
 
   // Already over before this outing: say so, then how far over the month would be after saving.

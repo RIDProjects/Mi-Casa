@@ -82,7 +82,9 @@ export class HouseholdExpensesService {
       total: Math.round((totalCompras + totalSalidas) * 100) / 100,
       unconvertedItems,
       monedaLocal: localCurrency?.currencyCode ?? 'CUP',
-      monedas: houseCurrencies.map(c => ({ code: c.currencyCode, symbol: c.symbol })),
+      // `tasa`: rate to the local currency (1 for the local one, null when unknown), so a client can
+      // compare an expense in another currency with a budget in the local currency.
+      monedas: houseCurrencies.map(c => ({ code: c.currencyCode, symbol: c.symbol, tasa: rates[c.currencyCode] ?? null })),
     };
   }
 
