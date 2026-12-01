@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AddHouseholdExpenseScreen from '../expenses/AddHouseholdExpenseScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import { householdExpensesService } from '../../services/household-expenses.service';
+import { yesterdayLocalISO } from '../../utils/dates';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -119,6 +120,40 @@ describe('AddHouseholdExpenseScreen', () => {
       categoria: 'Salidas',
     });
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+  });
+
+  it('lets the user pick the date of the outing: today by default, yesterday, or another day', async () => {
+    mockCreate.mockResolvedValue({});
+    renderForm();
+    await openSalida();
+    await screen.findByText('CUP');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '10');
+    fireEvent.press(screen.getByText('Ayer'));
+    fireEvent.press(screen.getByText('Guardar salida'));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    const sent = mockCreate.mock.calls[0][0];
+    expect(sent.fecha).toBe(yesterdayLocalISO());
+    expect(sent.mes).toBe(yesterdayLocalISO().slice(0, 7));
+  });
+
+  it('accepts a typed date for "Otra" and rejects a future or malformed one', async () => {
+    mockCreate.mockResolvedValue({});
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    renderForm();
+    await openSalida();
+    await screen.findByText('CUP');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '10');
+    fireEvent.press(screen.getByText('Otra'));
+    fireEvent.changeText(screen.getByLabelText('Fecha (AAAA-MM-DD)'), '2999-01-01');
+    fireEvent.press(screen.getByText('Guardar salida'));
+    expect(alertSpy).toHaveBeenCalledWith('Fecha inválida', expect.any(String));
+    expect(mockCreate).not.toHaveBeenCalled();
+    fireEvent.changeText(screen.getByLabelText('Fecha (AAAA-MM-DD)'), '2026-01-05');
+    fireEvent.press(screen.getByText('Guardar salida'));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({ fecha: '2026-01-05', mes: '2026-01' });
   });
 
   it('cancel goes back', async () => {
