@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useScreenPolling } from '../../hooks/useScreenPolling';
 import {
   View,
@@ -20,6 +20,7 @@ import { debtsService } from '../../services/debts.service';
 import { Debt } from '../../types';
 import { useMoney } from '../../hooks/useMoney';
 import DebtCard from '../../components/debts/DebtCard';
+import PaymentPrompt from '../../components/debts/PaymentPrompt';
 import { DebtsStackParamList } from '../../navigation/types';
 import { useManualRefresh } from '../../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
@@ -173,6 +174,20 @@ export default function DebtsSummaryScreen() {
     qc.invalidateQueries({ queryKey: ['debtsSummary'] });
   }, [qc]);
 
+  const [paying, setPaying] = useState<Debt | null>(null);
+  const paymentMut = useMutation({
+    mutationFn: ({ id, amount }: { id: string; amount: number }) => debtsService.addPayment(id, amount),
+    onSuccess: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['debt-health'] });
+      setPaying(null);
+    },
+    onError: (err: any) => {
+      const msg = err?.response?.data?.message?.message ?? err?.response?.data?.message ?? err?.message;
+      Alert.alert('Error', Array.isArray(msg) ? msg.join(', ') : typeof msg === 'string' ? msg : 'No se pudo registrar el abono');
+    },
+  });
+
   const markPaidMut = useMutation({
     mutationFn: (id: string) => debtsService.markAsPaid(id),
     onSuccess: invalidate,
@@ -265,6 +280,7 @@ export default function DebtsSummaryScreen() {
           onMarkPaid={(id) => markPaidMut.mutate(id)}
           onDelete={(id) => deleteMut.mutate(id)}
           onEdit={(id) => navigation.navigate('AddDebt', { debtId: id })}
+          onAddPayment={(d) => setPaying(d)}
         />
       </Reveal>
     );
@@ -413,6 +429,12 @@ export default function DebtsSummaryScreen() {
       />
 
       <ActionBar label="Registrar deuda" onPress={() => navigation.navigate('AddDebt', {})} />
+      <PaymentPrompt
+        debt={paying}
+        pending={paymentMut.isPending}
+        onClose={() => setPaying(null)}
+        onSubmit={(amount) => paying && paymentMut.mutate({ id: paying.id, amount })}
+      />
     </Screen>
   );
 }

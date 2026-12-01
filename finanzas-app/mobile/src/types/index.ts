@@ -45,6 +45,10 @@ export interface Debt {
   /** Rows created before the field existed arrive without it (treated as media). */
   priority?: DebtPriority;
   isPaid: boolean;
+  /** Sum of the abonos (partial payments); `amount` is what is still owed. */
+  paidAmount?: number;
+  /** Share already paid of the original total, 0-100. */
+  progress?: number;
   createdAt: string;
   updatedAt: string;
 }
