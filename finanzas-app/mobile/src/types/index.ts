@@ -524,6 +524,8 @@ export interface CreditCard {
   fechaCorte: string | null;
   fechaPago: string | null;
   tipoPago: CardPaymentType;
+  /** Optional minimum payment typed by the user; null when not set. */
+  pagoMinimo?: number | null;
   createdAt: string;
   updatedAt: string;
   utilizationPercent: number;
@@ -543,6 +545,8 @@ export interface CreditCardPayload {
   fechaCorte?: string;
   fechaPago?: string;
   tipoPago?: CardPaymentType;
+  /** null clears a previously saved minimum payment. */
+  pagoMinimo?: number | null;
 }
 
 // ─── Cuotas ──────────────────────────────────────────────────────────────────
