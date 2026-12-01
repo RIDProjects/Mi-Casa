@@ -1,4 +1,5 @@
 import { SummaryService } from './summary.service';
+import { currentMonthInAppTimezone } from '../common/dates';
 
 /**
  * Regression test proving `getSummary()` wires household expenses through
@@ -67,7 +68,8 @@ describe('SummaryService.getSummary — household expenses via local snapshot', 
 
     const result = await service.getSummary(HOUSE_ID);
 
-    const currentMonth = new Date().toISOString().slice(0, 7);
+    // Same month the app uses (app timezone), not the UTC month: they differ in the evening of a month's last day.
+    const currentMonth = currentMonthInAppTimezone();
     expect(householdExpensesService.sumLocalForMonth).toHaveBeenCalledWith(HOUSE_ID, currentMonth);
     expect(result.householdExpenses).toEqual({ month: currentMonth, total: 4300 });
   });
