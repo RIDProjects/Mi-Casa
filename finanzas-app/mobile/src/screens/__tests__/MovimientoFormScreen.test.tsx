@@ -73,7 +73,7 @@ describe('MovimientoFormScreen', () => {
     renderScreen();
     fireEvent.changeText(screen.getByLabelText('Concepto'), '  Almuerzo  ');
     fireEvent.changeText(screen.getByLabelText('Monto'), '12,50');
-    fireEvent.press(screen.getByText('Comida'));
+    fireEvent.press(screen.getByText('Transporte'));
     fireEvent.changeText(screen.getByLabelText('Fecha'), '2026-10-09');
     fireEvent.changeText(screen.getByLabelText('Notas (opcional)'), ' con amigos ');
     fireEvent.press(screen.getByText(submitLabel));
@@ -81,7 +81,7 @@ describe('MovimientoFormScreen', () => {
     expect(svc.create).toHaveBeenCalledWith({
       tipo: 'gasto',
       concepto: 'Almuerzo',
-      categoria: 'Comida',
+      categoria: 'Transporte',
       monto: 12.5,
       metodoPago: 'efectivo',
       nombreTarjeta: '',
@@ -166,11 +166,24 @@ describe('MovimientoFormScreen', () => {
     expect(svc.create).not.toHaveBeenCalled();
   });
 
+  it('does not offer Comida for a new expense and points to Compra', () => {
+    renderScreen();
+    expect(screen.queryByText('Comida')).toBeNull();
+    expect(screen.getByText('La comida se registra desde Compra (botón +).')).toBeTruthy();
+    expect(screen.getByText('Transporte')).toBeTruthy();
+  });
+
+  it('still shows Comida when editing a movement that already has it', () => {
+    mockParams = { transaction: existing };
+    renderScreen();
+    expect(screen.getByText('Comida')).toBeTruthy();
+  });
+
   it.each([['0'], ['-5'], ['abc']])('rejects monto %p', (monto) => {
     renderScreen();
     fireEvent.changeText(screen.getByLabelText('Concepto'), 'Algo');
     fireEvent.changeText(screen.getByLabelText('Monto'), monto);
-    fireEvent.press(screen.getByText('Comida'));
+    fireEvent.press(screen.getByText('Transporte'));
     fireEvent.press(screen.getByText(submitLabel));
     expect(screen.getByText('El monto debe ser mayor a cero.')).toBeTruthy();
     expect(svc.create).not.toHaveBeenCalled();

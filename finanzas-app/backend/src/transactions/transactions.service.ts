@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { parseCsv } from './csv.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
@@ -39,6 +39,18 @@ export class TransactionsService {
       notas:         tx.notes,
       createdAt:     tx.createdAt,
     };
+  }
+
+  /**
+   * Food is registered only through Compra (the market purchase flow), so the same spend is never
+   * recorded twice. A new expense cannot be "Comida"; an existing Comida movement can still be edited.
+   */
+  private assertNotNewFoodExpense(dto: any, existing?: Transaction): void {
+    const isFood = (category?: string | null) => (category ?? '').trim().toLowerCase() === 'comida';
+    const type = dto.tipo ?? existing?.type;
+    if (type !== 'gasto' || !isFood(dto.categoria)) return;
+    if (existing && existing.type === 'gasto' && isFood(existing.category)) return;
+    throw new BadRequestException('La comida se registra desde Compra (botón +). Usa Compra para las compras o Salida para comer fuera.');
   }
 
   private fromFrontend(dto: any): Partial<Transaction> {
@@ -116,6 +128,7 @@ export class TransactionsService {
   }
 
   async create(dto: any, houseId: string): Promise<any> {
+    this.assertNotNewFoodExpense(dto);
     const amounts = await this.resolveAmounts(dto, houseId);
     const tx = this.txRepo.create({
       ...this.fromFrontend(dto),
@@ -128,6 +141,7 @@ export class TransactionsService {
   async update(id: string, houseId: string, dto: any): Promise<any> {
     const tx = await this.txRepo.findOne({ where: { id, house: { id: houseId } } });
     if (!tx) throw new NotFoundException('Transacción no encontrada');
+    this.assertNotNewFoodExpense(dto, tx);
     const amounts = await this.resolveAmounts(dto, houseId);
     Object.assign(tx, this.fromFrontend(dto), amounts);
     return this.toFrontend(await this.txRepo.save(tx));

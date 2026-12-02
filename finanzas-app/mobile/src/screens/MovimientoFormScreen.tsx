@@ -139,6 +139,8 @@ export default function MovimientoFormScreen() {
   const currencyCodes = (monthData?.monedas ?? []).map((m) => m.code);
   const effectiveMoneda = resolveCurrency(moneda, monedaLocal);
   const [categoria, setCategoria] = useState(existing?.categoria ?? '');
+  // Food is registered only through Compra, so a new movement cannot be "Comida"; one that already is keeps it.
+  const categoryOptions = CATEGORIES.filter((c) => c !== 'Comida' || existing?.categoria === 'Comida');
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>(existing?.metodoPago ?? 'efectivo');
   const [nombreTarjeta, setNombreTarjeta] = useState(existing?.nombreTarjeta ?? '');
   const [fecha, setFecha] = useState(existing?.fecha ? existing.fecha.split('T')[0] : todayLocalISO());
@@ -249,11 +251,14 @@ export default function MovimientoFormScreen() {
               <View>
                 <Text style={styles.label}>Categoría</Text>
                 <Chips
-                  options={CATEGORIES.map((value) => ({ value, label: value }))}
+                  options={categoryOptions.map((value) => ({ value, label: value }))}
                   value={categoria}
                   onChange={setCategoria}
                   disabled={isPending}
                 />
+                {!categoryOptions.includes('Comida') && (
+                  <Text style={styles.hint}>La comida se registra desde Compra (botón +).</Text>
+                )}
                 {!!errors.categoria && <Text style={styles.errorText}>{errors.categoria}</Text>}
               </View>
             )}

@@ -914,7 +914,8 @@ export default function TransaccionesPage() {
                 required
               >
                 <option value="">Selecciona una categoría</option>
-                {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
+                {/* Food is registered only through Compra; a movement that already has it keeps it. */}
+                {CATEGORIES.filter(c => c !== 'Comida' || editItem?.categoria === 'Comida').map(c => <option key={c} value={c}>{c}</option>)}
               </select>
             </div>
           )}
