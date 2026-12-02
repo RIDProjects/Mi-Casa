@@ -1,5 +1,6 @@
 import React from 'react';
-import { render, fireEvent, screen } from '@testing-library/react-native';
+import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MasScreen, { MAS_GROUPS } from '../MasScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 
@@ -16,12 +17,70 @@ jest.mock('react-native-safe-area-context', () => ({
 let mockUser: Record<string, unknown> = { name: 'Ana Pérez' };
 jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
 
-const renderHub = () => render(<ThemeProvider><MasScreen /></ThemeProvider>);
+jest.mock('../../services/netWorth.service', () => ({ netWorthService: { getOverview: jest.fn() } }));
+jest.mock('../../services/emergencyFund.service', () => ({ emergencyFundService: { getCoverage: jest.fn() } }));
+jest.mock('../../services/summary.service', () => ({
+  summaryService: { get: jest.fn().mockResolvedValue({ currency: 'CUP' }), getUpcomingBills: jest.fn() },
+}));
+import { netWorthService } from '../../services/netWorth.service';
+import { emergencyFundService } from '../../services/emergencyFund.service';
+import { summaryService } from '../../services/summary.service';
+
+const nw = netWorthService as jest.Mocked<typeof netWorthService>;
+const ef = emergencyFundService as jest.Mocked<typeof emergencyFundService>;
+const sm = summaryService as jest.Mocked<typeof summaryService>;
+
+const renderHub = () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <ThemeProvider><MasScreen /></ThemeProvider>
+    </QueryClientProvider>,
+  );
+};
 
 describe('MasScreen', () => {
   beforeEach(() => {
     mockNavigate.mockClear();
     mockUser = { name: 'Ana Pérez' };
+    nw.getOverview.mockReset().mockRejectedValue(new Error('x'));
+    ef.getCoverage.mockReset().mockRejectedValue(new Error('x'));
+    sm.getUpcomingBills.mockReset().mockResolvedValue([]);
+  });
+
+  describe('live values', () => {
+    it('shows the net worth, the months covered by the emergency fund and the bills due this week', async () => {
+      nw.getOverview.mockResolvedValue({ summary: { netWorth: 12500 }, liabilities: [] } as any);
+      ef.getCoverage.mockResolvedValue({ monthsCovered: 2.5, balance: 1, monthlyExpenses: 1, targetMonths: 6, status: 'low' });
+      sm.getUpcomingBills.mockResolvedValue([{ daysUntilDue: 2 }, { daysUntilDue: 5 }, { daysUntilDue: 20 }] as any);
+      renderHub();
+      expect(await screen.findByText(/12.?500/)).toBeTruthy();
+      expect(await screen.findByText('2,5 meses')).toBeTruthy();
+      expect(await screen.findByText('2 esta semana')).toBeTruthy();
+    });
+
+    it('says "1 mes" for a single month and shows nothing when no bill is due this week', async () => {
+      ef.getCoverage.mockResolvedValue({ monthsCovered: 1, balance: 1, monthlyExpenses: 1, targetMonths: 6, status: 'critical' });
+      sm.getUpcomingBills.mockResolvedValue([{ daysUntilDue: 20 }] as any);
+      renderHub();
+      expect(await screen.findByText('1 mes')).toBeTruthy();
+      expect(screen.queryByText(/esta semana/)).toBeNull();
+    });
+
+    it('keeps every entry working when a value cannot be loaded', async () => {
+      renderHub();
+      await waitFor(() => expect(nw.getOverview).toHaveBeenCalled());
+      expect(screen.queryByText(/^\d[\d,]* meses?$/)).toBeNull();
+      fireEvent.press(screen.getByLabelText('Patrimonio'));
+      expect(mockNavigate).toHaveBeenCalledWith('Patrimonio');
+    });
+
+    it('does not ask for the data of a module the edition hides', async () => {
+      mockUser = { name: 'Ana', country: 'CU', modules: ['dashboard', 'presupuesto', 'transacciones', 'ahorros', 'fondo-emergencia', 'patrimonio', 'deudas', 'compras', 'registro-gastos', 'notificaciones'] };
+      renderHub();
+      await waitFor(() => expect(nw.getOverview).toHaveBeenCalled());
+      expect(sm.getUpcomingBills).not.toHaveBeenCalled();
+    });
   });
 
   it('greets the signed-in user and lists every group', () => {
