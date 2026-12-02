@@ -122,6 +122,19 @@ describe('AddHouseholdExpenseScreen', () => {
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
   });
 
+  it('sends the note of the outing when filled and omits it when empty', async () => {
+    mockCreate.mockResolvedValue({});
+    renderForm();
+    await openSalida();
+    await screen.findByText('CUP');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '10');
+    fireEvent.changeText(screen.getByLabelText('Nota (opcional)'), '  cumple de Ana  ');
+    fireEvent.press(screen.getByText('Guardar salida'));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0].notas).toBe('cumple de Ana');
+  });
+
   it('lets the user pick the date of the outing: today by default, yesterday, or another day', async () => {
     mockCreate.mockResolvedValue({});
     renderForm();

@@ -26,6 +26,7 @@ export class HouseholdExpense {
   @Column('decimal', { precision: 24, scale: 12 }) exchangeRate: number;
   @Column('decimal', { precision: 12, scale: 2 }) amountLocal: number;
   @Column({ nullable: true }) place: string | null;
+  @Column({ type: 'text', nullable: true }) notes: string | null;
   @Index()
   @Column() month: string;
   @Index() @ManyToOne(() => House, { nullable: true, onDelete: 'SET NULL' }) @JoinColumn({ name: 'house_id' }) house: House;

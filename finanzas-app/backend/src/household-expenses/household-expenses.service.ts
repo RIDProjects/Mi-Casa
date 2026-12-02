@@ -105,6 +105,7 @@ export class HouseholdExpensesService {
       exchangeRate:  rate,
       amountLocal:   Math.round(monto * rate * 100) / 100,
       place:         dto.lugar,
+      notes:         dto.notas,
       month:         dto.mes,
       house:         { id: houseId } as any,
     });
@@ -142,6 +143,7 @@ export class HouseholdExpensesService {
       description: dto.descripcion  ?? expense.description,
       category:    dto.categoria    ?? expense.category,
       place:       dto.lugar        ?? expense.place,
+      notes:       dto.notas        ?? expense.notes,
       month:       dto.mes          ?? expense.month,
     });
     const saved = await this.repo.save(expense);
@@ -234,6 +236,7 @@ export class HouseholdExpensesService {
       // @deprecated kept for legacy mobile builds — equals montoLocal now.
       montoCUP:    e.amountLocal,
       lugar:       e.place,
+      notas:       e.notes ?? null,
       mes:         e.month,
       createdAt:   e.createdAt,
     };
