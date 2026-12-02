@@ -12,6 +12,12 @@ import { useThemedStyles } from '../theme/ThemeContext';
 import { fonts } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { Button, Card, Reveal, Screen, TextField } from '../components/ui';
+import AmountKeypad from '../components/ui/AmountKeypad';
+import { applyAmountKey } from '../utils/amountKeypad';
+import { useMoney } from '../hooks/useMoney';
+import { useBudgetQuery } from './budget/useBudgetQuery';
+import { useBudgetSpending } from './budget/useBudgetSpending';
+import { categoryBudgetRoom } from './budget/shared';
 
 type RouteT = RouteProp<RootStackParamList, 'MovimientoForm'>;
 
@@ -44,6 +50,10 @@ const createStyles = (c: ThemeColors) =>
     flex: { flex: 1 },
     form: { gap: 16 },
     hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: c.onSurfaceVariant },
+    amountBox: { alignItems: 'center' as const, paddingVertical: 8, gap: 2 },
+    amountValue: { fontFamily: fonts.bold, fontSize: 44, color: c.onSurface },
+    amountUnit: { fontFamily: fonts.semibold, fontSize: 13, color: c.onSurfaceVariant },
+    excess: { fontFamily: fonts.medium, fontSize: 13, color: c.warnInk, backgroundColor: c.warnTint, borderRadius: 12, padding: 12 },
     label: { fontFamily: fonts.semibold, fontSize: 12, color: c.onSurfaceVariant, marginBottom: 6, letterSpacing: 0.3 },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
@@ -125,7 +135,7 @@ export default function MovimientoFormScreen() {
   const [tipo, setTipo] = useState<TransactionType>(existing?.tipo ?? 'gasto');
   const [concepto, setConcepto] = useState(existing?.concepto ?? '');
   // A foreign-currency row is edited in the currency it was spent in.
-  const [monto, setMonto] = useState(existing ? String(Number(existing.montoOriginal ?? existing.monto)) : '');
+  const [monto, setMonto] = useState(existing ? String(Number(existing.montoOriginal ?? existing.monto)).replace('.', ',') : '');
   const [moneda, setMoneda] = useState(existing?.moneda ?? '');
 
   // The house's currency picker options travel with the household month query
@@ -164,6 +174,19 @@ export default function MovimientoFormScreen() {
   });
 
   const isPending = saveMut.isPending;
+
+  // Non-blocking warning: a new expense that would push its budget category past what is budgeted.
+  // Only when the amount is in the local currency (the budget is) and the spend data loaded.
+  const fmt = useMoney();
+  const { data: budget } = useBudgetQuery();
+  const { data: spending } = useBudgetSpending();
+  const typedAmount = toNumber(monto);
+  const room =
+    isExpense && !isEditing && effectiveMoneda === monedaLocal && typedAmount > 0
+      ? categoryBudgetRoom(budget, spending, categoria)
+      : null;
+  const over = room ? room.spent + typedAmount - room.budgeted : 0;
+  const alreadyOver = room && room.spent > room.budgeted ? room.spent - room.budgeted : 0;
 
   const handleSubmit = () => {
     const next: FormErrors = {};
@@ -223,17 +246,15 @@ export default function MovimientoFormScreen() {
               returnKeyType="next"
             />
 
-            <TextField
-              label="Monto"
-              accessibilityLabel="Monto"
-              icon="cash-outline"
-              value={monto}
-              onChangeText={setMonto}
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              error={errors.monto}
-              editable={!isPending}
-            />
+            <View>
+              <Text style={styles.label}>Monto</Text>
+              <View style={styles.amountBox}>
+                <Text style={styles.amountValue} accessibilityLabel="Monto">{monto || '0'}</Text>
+                {!!effectiveMoneda && <Text style={styles.amountUnit}>{effectiveMoneda}</Text>}
+              </View>
+              {!!errors.monto && <Text style={styles.errorText}>{errors.monto}</Text>}
+              <AmountKeypad onKey={(key) => setMonto((current) => applyAmountKey(current, key))} disabled={isPending} />
+            </View>
 
             {currencyCodes.length > 1 && (
               <View>
@@ -260,6 +281,13 @@ export default function MovimientoFormScreen() {
                   <Text style={styles.hint}>La comida se registra desde Compra (botón +).</Text>
                 )}
                 {!!errors.categoria && <Text style={styles.errorText}>{errors.categoria}</Text>}
+                {over > 0 && room && (
+                  <Text style={[styles.excess, { marginTop: 8 }]}>
+                    {alreadyOver > 0
+                      ? `El presupuesto de ${categoria} ya está superado por ${fmt(alreadyOver)}. Con este gasto el exceso sería de ${fmt(over)}. Puedes guardarlo igual.`
+                      : `Con este gasto superarías el presupuesto de ${categoria} por ${fmt(over)}. Puedes guardarlo igual.`}
+                  </Text>
+                )}
               </View>
             )}
 
