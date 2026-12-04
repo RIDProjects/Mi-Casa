@@ -56,6 +56,12 @@ describe('MovimientoFormScreen', () => {
   });
   afterEach(() => alert.mockRestore());
 
+  it('tells the user when to use Gastos del hogar instead', () => {
+    renderScreen();
+    expect(screen.getByText(/Para cualquier ingreso o gasto/)).toBeTruthy();
+    expect(screen.getByText(/usa Gastos del hogar en Más/)).toBeTruthy();
+  });
+
   it('defaults to an expense dated today (local)', () => {
     renderScreen();
     expect(screen.getByDisplayValue(todayLocalISO())).toBeTruthy();

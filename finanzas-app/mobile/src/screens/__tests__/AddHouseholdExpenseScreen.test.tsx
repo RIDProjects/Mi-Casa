@@ -52,14 +52,20 @@ describe('AddHouseholdExpenseScreen', () => {
     expect(await screen.findByText('CUP')).toBeTruthy();
     expect(screen.getByText('USD')).toBeTruthy();
     expect(screen.getByText('Comida')).toBeTruthy();
-    expect(screen.getByText('Registrar gasto')).toBeTruthy();
+    expect(screen.getByText('Registrar gasto del hogar')).toBeTruthy();
+  });
+
+  it('tells the user when to use Movimiento instead', async () => {
+    renderForm();
+    expect(await screen.findByText(/Detalle de los gastos del hogar por lugar/)).toBeTruthy();
+    expect(screen.getByText(/usa Movimiento con el botón \+/)).toBeTruthy();
   });
 
   it('rejects an empty description without calling the mutation', async () => {
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     renderForm();
     await screen.findByText('CUP');
-    fireEvent.press(screen.getByText('Registrar gasto'));
+    fireEvent.press(screen.getByText('Registrar gasto del hogar'));
     expect(alertSpy).toHaveBeenCalledWith('Falta la descripción', 'Ingresa una descripción del gasto.');
     expect(mockCreate).not.toHaveBeenCalled();
   });
@@ -70,7 +76,7 @@ describe('AddHouseholdExpenseScreen', () => {
     await screen.findByText('CUP');
     fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Uber');
     fireEvent.changeText(screen.getByPlaceholderText('0.00'), '0');
-    fireEvent.press(screen.getByText('Registrar gasto'));
+    fireEvent.press(screen.getByText('Registrar gasto del hogar'));
     expect(alertSpy).toHaveBeenCalledWith('Monto inválido', 'Ingresa un monto mayor a cero.');
     expect(mockCreate).not.toHaveBeenCalled();
   });
@@ -82,7 +88,7 @@ describe('AddHouseholdExpenseScreen', () => {
     fireEvent.press(screen.getByText('Transporte'));
     fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), '  Uber  ');
     fireEvent.changeText(screen.getByPlaceholderText('0.00'), '12,5');
-    fireEvent.press(screen.getByText('Registrar gasto'));
+    fireEvent.press(screen.getByText('Registrar gasto del hogar'));
     await waitFor(() => expect(mockCreate).toHaveBeenCalled());
     expect(mockCreate.mock.calls[0][0]).toMatchObject({
       descripcion: 'Uber',
@@ -118,7 +124,7 @@ describe('AddHouseholdExpenseScreen', () => {
       fireEvent.changeText(screen.getByPlaceholderText('0.00'), '38');
       expect(screen.getByText(/Con esta salida superarías el presupuesto/)).toBeTruthy();
       expect(screen.getByText(/US\$ 18\.00/)).toBeTruthy();
-      fireEvent.press(screen.getByText('Registrar gasto'));
+      fireEvent.press(screen.getByText('Registrar gasto del hogar'));
       await waitFor(() => expect(mockCreate).toHaveBeenCalled());
       await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
       expect(alertSpy).toHaveBeenCalledWith('Presupuesto de salidas superado', expect.stringContaining('US$ 18.00'));

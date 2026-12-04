@@ -98,7 +98,7 @@ describe('ExpenseRegistryScreen', () => {
   it('the add button opens an empty form', async () => {
     mockGetMonth.mockResolvedValue(month());
     renderRegistry();
-    fireEvent.press(await screen.findByText('Registrar gasto'));
+    fireEvent.press(await screen.findByText('Registrar gasto del hogar'));
     expect(mockNavigate).toHaveBeenCalledWith('AddHouseholdExpense', undefined);
   });
 
