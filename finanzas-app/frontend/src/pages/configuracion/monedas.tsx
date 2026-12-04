@@ -8,6 +8,8 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { useCurrencyStore, HouseCurrency } from '../../store/currency.store';
 import { useAuthStore } from '../../store/auth.store';
 import { houseCurrenciesAPI } from '../../services/api';
+import { Select } from '../../components/ui/Select';
+import { COUNTRY_OPTIONS, saveCountry } from '../../lib/countries';
 import toast from 'react-hot-toast';
 import { Coins, Plus, Trash2, Star, ArrowLeftRight } from 'lucide-react';
 
@@ -44,6 +46,16 @@ export default function MonedasPage() {
   const [loading, setLoading] = useState<Record<string, boolean>>({});
 
   const [autoRates, setAutoRates] = useState<{ enabled: boolean; available: boolean; managedCodes: string[] } | null>(null);
+
+  const handleCountryChange = async (code: string) => {
+    if (!code || code === user?.country) return;
+    try {
+      await saveCountry(code);
+      toast.success('País actualizado');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message ?? 'No se pudo guardar tu país');
+    }
+  };
 
   const localCurrency = currencies.find(c => c.isLocal);
 
@@ -179,6 +191,21 @@ export default function MonedasPage() {
           </button>
         }
       />
+
+      <div className="mb-6 max-w-sm">
+        <Select
+          label="País de residencia"
+          value={user?.country ?? ''}
+          onChange={e => handleCountryChange(e.target.value)}
+          placeholder="— Sin definir —"
+          hint="Si cambias de país no se borra nada: los módulos ocultos conservan sus datos."
+        >
+          {COUNTRY_OPTIONS.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+          {user?.country && !COUNTRY_OPTIONS.some(c => c.code === user.country) && (
+            <option value={user.country}>{user.country}</option>
+          )}
+        </Select>
+      </div>
 
       {currencies.length === 0 ? (
         <EmptyState

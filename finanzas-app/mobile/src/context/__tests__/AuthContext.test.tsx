@@ -10,12 +10,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
     multiGet: jest.fn().mockResolvedValue([['token', null], ['user', null]]),
     multiSet: jest.fn().mockResolvedValue(undefined),
     multiRemove: jest.fn().mockResolvedValue(undefined),
+    setItem: jest.fn().mockResolvedValue(undefined),
   },
 }));
 
 jest.mock('../../services/apiClient', () => ({
   __esModule: true,
-  default: { post: jest.fn() },
+  default: { post: jest.fn(), put: jest.fn(), patch: jest.fn(), get: jest.fn() },
   registerUnauthorizedHandler: jest.fn(),
 }));
 
@@ -63,5 +64,40 @@ describe('AuthProvider cache hygiene', () => {
 
     expect(clearSpy).toHaveBeenCalled();
     expect(auth.user?.id).toBe('b');
+  });
+});
+
+describe('AuthProvider country/modules', () => {
+  it('keeps country and modules from the login response', async () => {
+    setup();
+    await act(async () => {});
+    (apiClient.post as jest.Mock).mockResolvedValue({
+      data: { access_token: 't', user: { id: 'c', name: 'C', country: 'CU', modules: ['deudas'] } },
+    });
+    await act(async () => {
+      await auth.login({ email: 'c@x.com', password: 'x' });
+    });
+    expect(auth.user?.country).toBe('CU');
+    expect(auth.user?.modules).toEqual(['deudas']);
+  });
+
+  it('updateCountry saves through the user API then refreshes the user', async () => {
+    setup();
+    await act(async () => {});
+    (apiClient.post as jest.Mock).mockResolvedValue({
+      data: { access_token: 't', user: { id: 'c', name: 'C', country: null } },
+    });
+    await act(async () => {
+      await auth.login({ email: 'c@x.com', password: 'x' });
+    });
+    (apiClient.put as jest.Mock).mockResolvedValue({ data: {} });
+    (apiClient.get as jest.Mock).mockResolvedValue({ data: { id: 'c', country: 'CU', modules: ['deudas'] } });
+    await act(async () => {
+      await auth.updateCountry('CU');
+    });
+    expect(apiClient.patch).toHaveBeenCalledWith('/auth/profile', { country: 'CU' });
+    expect(auth.user?.country).toBe('CU');
+    expect(auth.user?.modules).toEqual(['deudas']);
+    expect(auth.user?.name).toBe('C');
   });
 });

@@ -16,6 +16,8 @@ import { fonts, radius } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { RootStackParamList } from '../navigation/types';
 import DeleteAccountModal from '../components/DeleteAccountModal';
+import CountrySheet from '../components/CountrySheet';
+import { countryName } from '../utils/modules';
 import { Badge, Button, Card, PageHeader, Reveal, Screen } from '../components/ui';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -123,6 +125,7 @@ const createStyles = (c: ThemeColors) =>
       borderColor: c.dangerInk,
     },
     deleteAccountText: { fontFamily: fonts.semibold, color: c.dangerInk, fontSize: 15 },
+    countryNote: { fontFamily: fonts.regular, color: c.onSurfaceVariant, fontSize: 12, lineHeight: 17, marginTop: 8 },
     versionFooter: { fontFamily: fonts.regular, color: c.outline, fontSize: 12, textAlign: 'center', marginTop: 4 },
   });
 
@@ -152,12 +155,13 @@ function InfoRow({ icon, label, value, muted, last }: RowProps) {
 }
 
 export default function ProfileScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, updateCountry } = useAuth();
   const { colors, mode, setMode } = useTheme();
   const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<Nav>();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
+  const [showCountry, setShowCountry] = useState(false);
 
   const handleLogout = () => {
     Alert.alert(
@@ -245,6 +249,29 @@ export default function ProfileScreen() {
 
       <Reveal index={4}>
         <Card>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="País de residencia"
+            onPress={() => setShowCountry(true)}
+            style={styles.linkRow}
+          >
+            <View style={[styles.iconWrap, { backgroundColor: colors.infoTint }]}>
+              <Ionicons name="earth-outline" size={18} color={colors.primary} />
+            </View>
+            <View style={styles.rowContent}>
+              <Text style={styles.rowLabel}>País de residencia</Text>
+              <Text style={styles.rowValue} numberOfLines={1}>{countryName(user?.country) ?? 'Sin definir'}</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={colors.outline} />
+          </Pressable>
+          <Text style={styles.countryNote}>
+            Si cambias de país no se borra nada: los módulos ocultos conservan sus datos.
+          </Text>
+        </Card>
+      </Reveal>
+
+      <Reveal index={4}>
+        <Card>
           <Text style={styles.cardTitle}>Acerca de la app</Text>
           <InfoRow icon="phone-portrait-outline" label="Aplicación" value="Mi Casa Pro — Mobile" />
           <InfoRow icon="git-branch-outline" label="Versión" value={APP_VERSION} muted />
@@ -286,6 +313,17 @@ export default function ProfileScreen() {
           </TouchableOpacity>
         </Reveal>
       )}
+
+      <CountrySheet
+        visible={showCountry}
+        initial={user?.country}
+        dismissLabel="Cancelar"
+        onContinue={async (code) => {
+          if (code) await updateCountry(code);
+          setShowCountry(false);
+        }}
+        onDismiss={() => setShowCountry(false)}
+      />
 
       <DeleteAccountModal
         visible={showDeleteAccount}
