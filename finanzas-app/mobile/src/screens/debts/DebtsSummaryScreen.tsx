@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useScreenPolling } from '../../hooks/useScreenPolling';
 import {
   View,
@@ -14,10 +14,13 @@ import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { summaryService } from '../../services/summary.service';
+import { DebtHealthCard } from '../../components/common/DebtHealthCard';
 import { debtsService } from '../../services/debts.service';
 import { Debt } from '../../types';
 import { useMoney } from '../../hooks/useMoney';
 import DebtCard from '../../components/debts/DebtCard';
+import PaymentPrompt from '../../components/debts/PaymentPrompt';
 import { DebtsStackParamList } from '../../navigation/types';
 import { useManualRefresh } from '../../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
@@ -150,6 +153,14 @@ export default function DebtsSummaryScreen() {
   });
 
   // What is owed to me applied against the debts I owe by priority; the uncovered part reaches the budget.
+  const { data: debtHealth } = useQuery({
+    queryKey: ['debt-health'],
+    refetchInterval: pollInterval,
+    queryFn: summaryService.getDebtHealth,
+    staleTime: 0,
+    retry: 1,
+  });
+
   const { data: offset } = useQuery({
     queryKey: ['debts-offset'],
     refetchInterval: pollInterval,
@@ -162,6 +173,20 @@ export default function DebtsSummaryScreen() {
     qc.invalidateQueries({ queryKey: ['debts'] });
     qc.invalidateQueries({ queryKey: ['debtsSummary'] });
   }, [qc]);
+
+  const [paying, setPaying] = useState<Debt | null>(null);
+  const paymentMut = useMutation({
+    mutationFn: ({ id, amount }: { id: string; amount: number }) => debtsService.addPayment(id, amount),
+    onSuccess: () => {
+      invalidate();
+      qc.invalidateQueries({ queryKey: ['debt-health'] });
+      setPaying(null);
+    },
+    onError: (err: any) => {
+      const msg = err?.response?.data?.message?.message ?? err?.response?.data?.message ?? err?.message;
+      Alert.alert('Error', Array.isArray(msg) ? msg.join(', ') : typeof msg === 'string' ? msg : 'No se pudo registrar el abono');
+    },
+  });
 
   const markPaidMut = useMutation({
     mutationFn: (id: string) => debtsService.markAsPaid(id),
@@ -255,6 +280,7 @@ export default function DebtsSummaryScreen() {
           onMarkPaid={(id) => markPaidMut.mutate(id)}
           onDelete={(id) => deleteMut.mutate(id)}
           onEdit={(id) => navigation.navigate('AddDebt', { debtId: id })}
+          onAddPayment={(d) => setPaying(d)}
         />
       </Reveal>
     );
@@ -341,6 +367,12 @@ export default function DebtsSummaryScreen() {
         </Card>
       </Reveal>
 
+      {debtHealth && debtHealth.status !== 'sin_deudas' && (
+        <Reveal index={2}>
+          <DebtHealthCard data={debtHealth} fmt={fmt} />
+        </Reveal>
+      )}
+
       {offset && offset.items.length > 0 ? (
         <Reveal index={2}>
           <Card style={styles.heroCard}>
@@ -397,6 +429,12 @@ export default function DebtsSummaryScreen() {
       />
 
       <ActionBar label="Registrar deuda" onPress={() => navigation.navigate('AddDebt', {})} />
+      <PaymentPrompt
+        debt={paying}
+        pending={paymentMut.isPending}
+        onClose={() => setPaying(null)}
+        onSubmit={(amount) => paying && paymentMut.mutate({ id: paying.id, amount })}
+      />
     </Screen>
   );
 }

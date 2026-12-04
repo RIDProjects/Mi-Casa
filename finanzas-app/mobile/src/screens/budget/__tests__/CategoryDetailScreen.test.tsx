@@ -181,28 +181,44 @@ describe('CategoryDetailScreen', () => {
     await waitFor(() => expect(screen.queryByLabelText('Nombre del gasto')).toBeNull());
   });
 
-  it('lets the user pick the currency of a new expense and sends it', async () => {
-    api.get.mockResolvedValue({
-      data: [{
-        ...budget(),
-        localCurrency: 'CUP',
-        currencies: [{ code: 'CUP', symbol: 'CUP$' }, { code: 'USD', symbol: '$' }],
-        rates: { CUP: 1, USD: 450 },
-      }],
-    });
+  const multiCurrency = (categories?: any[]) => ({
+    ...budget(categories),
+    localCurrency: 'CUP',
+    currencies: [{ code: 'CUP', symbol: 'CUP$' }, { code: 'USD', symbol: '$' }],
+    rates: { CUP: 1, USD: 450 },
+  });
+
+  it('has no currency picker even when the house has several currencies: a new expense is saved in the local one', async () => {
+    api.get.mockResolvedValue({ data: [multiCurrency()] });
     api.post.mockResolvedValue({ data: {} });
     renderDetail();
     await screen.findByText('Seguro');
     fireEvent.press(screen.getByText('Nuevo gasto'));
+    expect(screen.queryByText('Moneda')).toBeNull();
+    expect(screen.queryByText('USD')).toBeNull();
     fireEvent.changeText(screen.getByLabelText('Nombre del gasto'), 'Hosting');
     fireEvent.changeText(screen.getByLabelText('Monto'), '10');
-    fireEvent.press(screen.getByText('USD'));
     fireEvent.press(screen.getByText('Guardar'));
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
         '/budget/categories/c1/expenses',
-        expect.objectContaining({ name: 'Hosting', amount: 10, currencyCode: 'USD' }),
+        expect.objectContaining({ name: 'Hosting', amount: 10, currencyCode: 'CUP' }),
       ),
+    );
+  });
+
+  it('keeps the currency of an existing expense when it is edited (no picker to change it)', async () => {
+    api.get.mockResolvedValue({
+      data: [multiCurrency([{ id: 'c1', name: 'Servicios', sortOrder: 0, isDefault: false, expenses: [exp('e9', 'Hosting', 10, 'monthly', { currencyCode: 'USD' })] }])],
+    });
+    api.put.mockResolvedValue({ data: {} });
+    renderDetail();
+    fireEvent.press(await screen.findByText('Hosting'));
+    expect(screen.queryByText('Moneda')).toBeNull();
+    fireEvent.changeText(screen.getByLabelText('Monto'), '12');
+    fireEvent.press(screen.getByText('Guardar'));
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/budget/expenses/e9', expect.objectContaining({ amount: 12, currencyCode: 'USD' })),
     );
   });
 

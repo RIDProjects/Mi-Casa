@@ -16,6 +16,7 @@ interface CreditCardFrontendDto {
   fechaCorte?: string;
   fechaPago?: string;
   tipoPago?: CardPaymentType;
+  pagoMinimo?: number | null;
 }
 
 @Injectable()
@@ -48,6 +49,7 @@ export class CreditCardsService {
       fechaCorte:   card.cutDate,
       fechaPago:    card.paymentDate,
       tipoPago:     card.paymentType,
+      pagoMinimo:   card.minimumPayment == null ? null : Number(card.minimumPayment),
       createdAt:    card.createdAt,
       updatedAt:    card.updatedAt,
       utilizationPercent: Math.round(util * 10) / 10,
@@ -66,6 +68,7 @@ export class CreditCardsService {
       cutDate:       dto.fechaCorte,
       paymentDate:   dto.fechaPago,
       paymentType:   dto.tipoPago,
+      minimumPayment: dto.pagoMinimo,
     };
   }
 
@@ -90,7 +93,9 @@ export class CreditCardsService {
   async update(id: string, houseId: string, dto: CreditCardFrontendDto) {
     const card = await this.repo.findOne({ where: { id, house: { id: houseId } } });
     if (!card) throw new NotFoundException('Tarjeta no encontrada');
-    Object.assign(card, this.fromFrontend(dto));
+    // Only the fields the client sent: an omitted one must keep its value (and not be reported as empty).
+    const changes = Object.fromEntries(Object.entries(this.fromFrontend(dto)).filter(([, v]) => v !== undefined));
+    Object.assign(card, changes);
     const saved = await this.repo.save(card);
     return this.toFrontend(saved);
   }

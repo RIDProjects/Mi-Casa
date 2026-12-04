@@ -4,12 +4,16 @@ import { authAPI } from '../services/api';
 
 interface House { id: string; name: string; }
 
-interface User {
+export interface User {
   id: string;
   name: string;
   email: string;
   roles: any[];
   house?: House;
+  /** ISO-2 residence country; null = not answered yet, undefined = old backend. */
+  country?: string | null;
+  /** Module keys enabled for the user's edition; absent = show everything. */
+  modules?: string[];
 }
 
 interface AuthStore {

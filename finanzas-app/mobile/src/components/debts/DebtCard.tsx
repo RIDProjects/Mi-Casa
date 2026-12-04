@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
 import type { ThemeColors } from '../../theme/tokens';
-import { Badge, Card } from '../ui';
+import { Badge, Card, ProgressBar } from '../ui';
 import { Debt, DebtPriority, DebtCoverageStatus } from '../../types';
 import { useMoney } from '../../hooks/useMoney';
 
@@ -27,6 +27,8 @@ interface Props {
   onMarkPaid: (id: string) => void;
   onDelete: (id: string) => void;
   onEdit: (id: string) => void;
+  /** When given, the card offers the Abonar action. */
+  onAddPayment?: (debt: Debt) => void;
 }
 
 
@@ -39,6 +41,10 @@ const createStyles = (c: ThemeColors) =>
     amount: { fontFamily: fonts.title, fontSize: 16 },
     bottom: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     note: { flex: 1, fontFamily: fonts.regular, color: c.onSurfaceVariant, fontSize: 12 },
+    progressBlock: { gap: 4 },
+    progressText: { fontFamily: fonts.regular, color: c.onSurfaceVariant, fontSize: 12 },
+    abonarBtn: { alignSelf: 'flex-start', paddingVertical: 6, paddingHorizontal: 12, borderRadius: radius.md, borderWidth: 1.5, borderColor: c.border },
+    abonarText: { fontFamily: fonts.semibold, color: c.onSurface, fontSize: 12 },
     paidIconBtn: { paddingHorizontal: 6 },
     swipeHint: { paddingRight: 12 },
     actionsContainer: { flexDirection: 'row', alignItems: 'center', marginLeft: 8, gap: 6 },
@@ -92,7 +98,7 @@ function RightActions({
   );
 }
 
-export default function DebtCard({ debt, coverage, onMarkPaid, onDelete, onEdit }: Props) {
+export default function DebtCard({ debt, coverage, onMarkPaid, onDelete, onEdit, onAddPayment }: Props) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const fmt = useMoney();
@@ -182,6 +188,27 @@ export default function DebtCard({ debt, coverage, onMarkPaid, onDelete, onEdit 
                 </Text>
               ) : null}
             </View>
+            {(debt.paidAmount ?? 0) > 0 && (
+              <View style={styles.progressBlock}>
+                <ProgressBar value={(debt.progress ?? 0) / 100} tone="ok" height={6} />
+                <Text style={styles.progressText}>
+                  {`${Math.round(debt.progress ?? 0)}% pagado · abonado ${fmt(Number(debt.paidAmount))}`}
+                </Text>
+              </View>
+            )}
+            {onAddPayment && (
+              <TouchableOpacity
+                style={styles.abonarBtn}
+                onPress={(e) => {
+                  e?.stopPropagation?.();
+                  onAddPayment(debt);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Abonar a la deuda de ${debt.personName}`}
+              >
+                <Text style={styles.abonarText}>Abonar</Text>
+              </TouchableOpacity>
+            )}
           </View>
           <TouchableOpacity
             style={styles.paidIconBtn}

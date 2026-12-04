@@ -2,6 +2,8 @@ import { ActivityIndicator, View, StyleSheet } from 'react-native';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../context/AuthContext';
+import CountryPrompt from '../components/CountryPrompt';
+import { hasModule } from '../utils/modules';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
@@ -56,7 +58,7 @@ function SplashScreen() {
 }
 
 export default function AppNavigator() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user } = useAuth();
   const { colors, isDark } = useTheme();
   const navTheme = buildNavTheme(colors, isDark);
 
@@ -71,6 +73,7 @@ export default function AppNavigator() {
   return (
     <NavigationContainer theme={navTheme}>
       {isAuthenticated ? (
+        <>
         <Stack.Navigator
           screenOptions={{
             headerShown: false,
@@ -78,11 +81,13 @@ export default function AppNavigator() {
           }}
         >
           <Stack.Screen name="MainTabs" component={MainTabs} />
-          <Stack.Screen
-            name="Vencimientos"
-            component={VencimientosScreen}
-            options={headerOptions(colors, 'Próximos vencimientos')}
-          />
+          {hasModule(user, 'vencimientos') && (
+            <Stack.Screen
+              name="Vencimientos"
+              component={VencimientosScreen}
+              options={headerOptions(colors, 'Próximos vencimientos')}
+            />
+          )}
           <Stack.Screen
             name="Notificaciones"
             component={NotificacionesScreen}
@@ -100,30 +105,38 @@ export default function AppNavigator() {
               headerOptions(colors, route.params?.transaction ? 'Editar movimiento' : 'Registrar movimiento')
             }
           />
-          <Stack.Screen
-            name="Tarjetas"
-            component={TarjetasScreen}
-            options={headerOptions(colors, 'Tarjetas de crédito')}
-          />
-          <Stack.Screen
-            name="TarjetaForm"
-            component={TarjetaFormScreen}
-            options={({ route }) =>
-              headerOptions(colors, route.params?.card ? 'Editar tarjeta' : 'Nueva tarjeta')
-            }
-          />
-          <Stack.Screen
-            name="Cuotas"
-            component={CuotasScreen}
-            options={headerOptions(colors, 'Plan de cuotas')}
-          />
-          <Stack.Screen
-            name="CuotaForm"
-            component={CuotaFormScreen}
-            options={({ route }) =>
-              headerOptions(colors, route.params?.cuota ? 'Editar cuota' : 'Nueva cuota')
-            }
-          />
+          {hasModule(user, 'tarjetas') && (
+            <Stack.Screen
+              name="Tarjetas"
+              component={TarjetasScreen}
+              options={headerOptions(colors, 'Tarjetas de crédito')}
+            />
+          )}
+          {hasModule(user, 'tarjetas') && (
+            <Stack.Screen
+              name="TarjetaForm"
+              component={TarjetaFormScreen}
+              options={({ route }) =>
+                headerOptions(colors, route.params?.card ? 'Editar tarjeta' : 'Nueva tarjeta')
+              }
+            />
+          )}
+          {hasModule(user, 'cuotas') && (
+            <Stack.Screen
+              name="Cuotas"
+              component={CuotasScreen}
+              options={headerOptions(colors, 'Plan de cuotas')}
+            />
+          )}
+          {hasModule(user, 'cuotas') && (
+            <Stack.Screen
+              name="CuotaForm"
+              component={CuotaFormScreen}
+              options={({ route }) =>
+                headerOptions(colors, route.params?.cuota ? 'Editar cuota' : 'Nueva cuota')
+              }
+            />
+          )}
           <Stack.Screen
             name="FondoEmergencia"
             component={FondoEmergenciaScreen}
@@ -140,6 +153,8 @@ export default function AppNavigator() {
             options={headerOptions(colors, 'Política de Privacidad')}
           />
         </Stack.Navigator>
+        <CountryPrompt />
+        </>
       ) : (
         <LoginScreen />
       )}

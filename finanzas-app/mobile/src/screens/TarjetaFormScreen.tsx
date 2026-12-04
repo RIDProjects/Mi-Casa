@@ -27,6 +27,7 @@ interface FormErrors {
   tasaAnual?: string;
   fechaCorte?: string;
   fechaPago?: string;
+  pagoMinimo?: string;
 }
 
 const createStyles = (c: ThemeColors) =>
@@ -86,6 +87,7 @@ export default function TarjetaFormScreen() {
   const [tasaAnual, setTasaAnual] = useState(existing ? String(Number(existing.tasaAnual)) : '');
   const [fechaCorte, setFechaCorte] = useState(existing?.fechaCorte ?? '');
   const [fechaPago, setFechaPago] = useState(existing?.fechaPago ?? '');
+  const [pagoMinimo, setPagoMinimo] = useState(existing?.pagoMinimo != null ? String(Number(existing.pagoMinimo)) : '');
   const [tipoPago, setTipoPago] = useState<CardPaymentType>(existing?.tipoPago ?? 'full');
   const [errors, setErrors] = useState<FormErrors>({});
 
@@ -119,6 +121,7 @@ export default function TarjetaFormScreen() {
       if (isNaN(tasa) || tasa < 0 || tasa > 100) next.tasaAnual = 'La tasa anual debe estar entre 0 y 100 (%)';
       if (isInvalidDay(fechaCorte)) next.fechaCorte = DAY_ERROR;
       if (isInvalidDay(fechaPago)) next.fechaPago = DAY_ERROR;
+      if (pagoMinimo.trim() !== '' && !(toNumber(pagoMinimo) >= 0)) next.pagoMinimo = 'Ingresa un pago mínimo válido (cero o más).';
     }
 
     setErrors(next);
@@ -139,6 +142,8 @@ export default function TarjetaFormScreen() {
     };
     if (fechaCorte.trim()) payload.fechaCorte = fechaCorte.trim();
     if (fechaPago.trim()) payload.fechaPago = fechaPago.trim();
+    if (pagoMinimo.trim() !== '') payload.pagoMinimo = toNumber(pagoMinimo);
+    else if (existing?.pagoMinimo != null) payload.pagoMinimo = null; // emptied: clear the saved one
     saveMut.mutate(payload);
   };
 
@@ -262,6 +267,17 @@ export default function TarjetaFormScreen() {
                 />
               </View>
             </View>
+
+            <TextField
+              label="Pago mínimo (opcional)"
+              accessibilityLabel="Pago mínimo (opcional)"
+              value={pagoMinimo}
+              onChangeText={setPagoMinimo}
+              placeholder="0.00"
+              keyboardType="decimal-pad"
+              error={errors.pagoMinimo}
+              editable={!isPending}
+            />
 
             <View>
               <Text style={styles.label}>Tipo de pago</Text>

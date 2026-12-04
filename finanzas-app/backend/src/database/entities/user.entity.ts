@@ -14,6 +14,7 @@ export class User {
   @Column({ type: 'int', default: 0, name: 'token_version' }) tokenVersion: number;
   @Column({ nullable: true, name: 'active_house_id' }) activeHouseId: string | null;
   @Column({ default: 'free' }) plan: UserPlan;
+  @Column({ type: 'varchar', length: 2, nullable: true, name: 'country' }) country: string | null;
   @Column({ nullable: true, type: 'timestamp', name: 'last_login_at' }) lastLoginAt: Date | null;
   @Column({ nullable: true, name: 'reset_token', select: false }) resetToken: string | null;
   @Column({ nullable: true, type: 'timestamp', name: 'reset_token_expiry', select: false }) resetTokenExpiry: Date | null;

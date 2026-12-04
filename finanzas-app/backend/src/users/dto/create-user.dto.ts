@@ -1,6 +1,7 @@
-import { IsEmail, IsString, IsOptional, IsArray, MinLength } from 'class-validator';
+import { IsEmail, IsString, IsOptional, IsArray, MinLength, Matches } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
+import { normalizeCountry } from '../../auth/dto/update-profile.dto';
 import { trimLowerCase } from '../../common/utils/normalize-email';
 
 export class CreateUserDto {
@@ -17,4 +18,5 @@ export class UpdateUserDto {
   @IsOptional() @IsArray() roleIds?: string[];
   @IsOptional() isActive?: boolean;
   @IsOptional() @IsString() plan?: string;
+  @IsOptional() @Transform(normalizeCountry) @IsString() @Matches(/^[A-Z]{2}$/) country?: string;
 }

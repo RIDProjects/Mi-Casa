@@ -31,4 +31,7 @@ export class CreateCreditCardDto {
   @IsOptional() @IsString() fechaPago?: string;
 
   @IsOptional() @Transform(emptyToUndefined) @IsEnum(CardPaymentType) tipoPago?: CardPaymentType;
+
+  /** Optional minimum payment; null clears it. */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(9999999999.99) pagoMinimo?: number | null;
 }

@@ -5,7 +5,6 @@ import { budgetService, ExpensePayload } from '../../services/budget.service';
 import { BudgetExpense, Periodicity } from '../../types';
 import { TextField } from '../../components/ui';
 import ChipSelector from './ChipSelector';
-import CurrencyChips from './CurrencyChips';
 import FormModal from './FormModal';
 import { errorMessage, invalidateBudget, parseAmount, PERIODICITY_OPTIONS } from './shared';
 
@@ -22,18 +21,19 @@ interface Props {
   categoryId: string;
   /** Expense being edited; null/undefined creates a new one. */
   expense?: BudgetExpense | null;
-  currencies?: { code: string; symbol: string }[];
   localCurrency?: string | null;
   onClose: () => void;
   onDelete?: () => void;
 }
 
-export default function ExpenseFormModal({ visible, categoryId, expense, currencies, localCurrency, onClose, onDelete }: Props) {
+export default function ExpenseFormModal({ visible, categoryId, expense, localCurrency, onClose, onDelete }: Props) {
   const qc = useQueryClient();
   const isEditing = !!expense;
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
   const [periodicity, setPeriodicity] = useState<Periodicity>('monthly');
+  // The budget is made in one currency: a new line uses the house's local one and an existing line
+  // keeps its own (there is no picker); movements and household expenses convert at the elToque rate.
   const [currency, setCurrency] = useState('');
   const [flags, setFlags] = useState<Record<FlagKey, boolean>>({ isFixed: false, isCreditCard: false, isAntExpense: false });
   const [errors, setErrors] = useState<{ name?: string; amount?: string }>({});
@@ -108,7 +108,6 @@ export default function ExpenseFormModal({ visible, categoryId, expense, currenc
         error={errors.amount}
         editable={!busy}
       />
-      <CurrencyChips currencies={currencies} value={currency} onChange={setCurrency} disabled={busy} />
       <ChipSelector label="Periodicidad" options={PERIODICITY_OPTIONS} value={periodicity} onChange={setPeriodicity} disabled={busy} />
       <ChipSelector
         label="Etiquetas"

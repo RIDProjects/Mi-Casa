@@ -89,6 +89,7 @@ function CoverageCard({ coverage }: { coverage: EmergencyFundCoverage }) {
           <View>
             <Badge label={status.label} tone={status.tone} />
           </View>
+          {months > 0 && <Text style={styles.meta}>{`Te alcanza para unos ${Math.round(months * 30)} días de gastos`}</Text>}
           <Text style={styles.meta}>{`Meta: ${monthsLabel(target)}`}</Text>
           <Text style={styles.meta}>{`Gastos promedio: ${fmt(toNumber(coverage.monthlyExpenses))}/mes`}</Text>
         </View>
@@ -123,6 +124,9 @@ function FundCard({ fund }: { fund: EmergencyFund }) {
           </View>
           <Text style={styles.pct}>{`${Math.round(progress * 100)}%`}</Text>
         </View>
+        {optimal > saved && (
+          <Text style={styles.meta}>{`Faltan ${fmt(optimal - saved)} para cubrir ${monthsLabel(fund.targetMonths)}`}</Text>
+        )}
         <ProgressBar value={progress} tone={tone} />
 
         <View style={styles.figures}>

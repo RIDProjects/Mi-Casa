@@ -98,7 +98,7 @@ describe('ExpenseRegistryScreen', () => {
   it('the add button opens an empty form', async () => {
     mockGetMonth.mockResolvedValue(month());
     renderRegistry();
-    fireEvent.press(await screen.findByText('Registrar gasto'));
+    fireEvent.press(await screen.findByText('Registrar compra o salida'));
     expect(mockNavigate).toHaveBeenCalledWith('AddHouseholdExpense', undefined);
   });
 
@@ -129,27 +129,24 @@ describe('ExpenseRegistryScreen', () => {
     expect(await screen.findByText('Cena afuera')).toBeTruthy();
     expect(screen.queryByText('Algo salió mal')).toBeNull();
   });
-  describe('Salidas / Otros gastos sections', () => {
+  describe('Mercado / Salidas sections', () => {
     const outing = { id: 's1', fecha: '2026-10-05', descripcion: 'Cena afuera', categoria: 'Salidas', monto: 50, moneda: 'USD', montoLocal: 50, tasaCambio: 1, montoCUP: 50, lugar: null, mes: '2026-10', createdAt: '' };
-    const other = { id: 'o1', fecha: '2026-10-06', descripcion: 'Gasolina', categoria: 'Transporte', monto: 30, moneda: 'USD', montoLocal: 30, tasaCambio: 1, montoCUP: 30, lugar: null, mes: '2026-10', createdAt: '' };
     const split = (outings: any) =>
       month({
-        salidas: [outing, other],
-        totalSalidas: 80,
-        total: 180,
+        salidas: [outing],
+        totalSalidas: 50,
+        total: 150,
         outings: { items: [outing], total: 50, budget: null, remaining: null, exceeded: false, ...outings },
-        otros: { items: [other], total: 30 },
+        otros: { items: [], total: 0 },
       });
 
-    it('renders Salidas and Otros gastos as separate sections with a four-line summary', async () => {
+    it('renders only the Salidas section, with no Otros gastos section or summary row', async () => {
       mockGetMonth.mockResolvedValue(split({ budget: 120, remaining: 70 }));
       renderRegistry();
       const salidas = await screen.findByTestId('section-salidas');
-      const otros = screen.getByTestId('section-otros');
       expect(within(salidas).getByText('Cena afuera')).toBeTruthy();
-      expect(within(salidas).queryByText('Gasolina')).toBeNull();
-      expect(within(otros).getByText('Gasolina')).toBeTruthy();
-      expect(within(otros).getByText('Otros gastos')).toBeTruthy();
+      expect(screen.queryByTestId('section-otros')).toBeNull();
+      expect(screen.queryByText('Otros gastos')).toBeNull();
       expect(screen.getByText('Compras')).toBeTruthy();
       expect(screen.getByText('TOTAL')).toBeTruthy();
       expect(screen.getByText('Te quedan US$ 70.00')).toBeTruthy();
