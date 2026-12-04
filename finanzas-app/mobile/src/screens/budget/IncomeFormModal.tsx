@@ -5,7 +5,6 @@ import { budgetService, IncomePayload } from '../../services/budget.service';
 import { BudgetIncomeSource } from '../../types';
 import { TextField } from '../../components/ui';
 import ChipSelector from './ChipSelector';
-import CurrencyChips from './CurrencyChips';
 import FormModal from './FormModal';
 import { errorMessage, INCOME_TYPE_OPTIONS, invalidateBudget, parseAmount } from './shared';
 
@@ -14,18 +13,18 @@ interface Props {
   budgetId: string;
   /** Income source being edited; null/undefined creates a new one. */
   income?: BudgetIncomeSource | null;
-  currencies?: { code: string; symbol: string }[];
   localCurrency?: string | null;
   onClose: () => void;
   onDelete?: () => void;
 }
 
-export default function IncomeFormModal({ visible, budgetId, income, currencies, localCurrency, onClose, onDelete }: Props) {
+export default function IncomeFormModal({ visible, budgetId, income, localCurrency, onClose, onDelete }: Props) {
   const qc = useQueryClient();
   const isEditing = !!income;
   const [name, setName] = useState('');
   const [type, setType] = useState('salary');
   const [amount, setAmount] = useState('');
+  // One-currency budget: a new source uses the house's local currency, an existing one keeps its own.
   const [currency, setCurrency] = useState('');
   const [errors, setErrors] = useState<{ name?: string; amount?: string }>({});
 
@@ -98,7 +97,6 @@ export default function IncomeFormModal({ visible, budgetId, income, currencies,
         error={errors.amount}
         editable={!busy}
       />
-      <CurrencyChips currencies={currencies} value={currency} onChange={setCurrency} disabled={busy} />
       <ChipSelector label="Tipo de ingreso" options={typeOptions} value={type} onChange={setType} disabled={busy} />
     </FormModal>
   );

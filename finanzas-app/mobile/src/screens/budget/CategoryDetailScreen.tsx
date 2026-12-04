@@ -250,7 +250,6 @@ export default function CategoryDetailScreen() {
             visible={expenseForm.open}
             categoryId={category.id}
             expense={expenseForm.expense}
-            currencies={budget?.currencies}
             localCurrency={budget?.localCurrency}
             onClose={() => setExpenseForm((f) => ({ ...f, open: false }))}
             onDelete={expenseForm.expense ? () => confirmDeleteExpense(expenseForm.expense!) : undefined}

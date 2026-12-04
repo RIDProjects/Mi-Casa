@@ -154,7 +154,6 @@ export default function IncomeSourcesScreen() {
           visible={form.open}
           budgetId={budget.id}
           income={form.income}
-          currencies={budget.currencies}
           localCurrency={budget.localCurrency}
           onClose={() => setForm((f) => ({ ...f, open: false }))}
           onDelete={form.income ? () => confirmDelete(form.income!) : undefined}
