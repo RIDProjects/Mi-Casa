@@ -25,6 +25,21 @@ jest.mock('../../services/transactions.service', () => ({
   transactionsService: { create: jest.fn(), update: jest.fn() },
 }));
 
+jest.mock('../../services/budget.service', () => ({ budgetService: { getCurrent: jest.fn() } }));
+jest.mock('../../services/summary.service', () => ({
+  summaryService: { get: jest.fn(), getBudgetSpending: jest.fn() },
+}));
+jest.mock('../../services/household-expenses.service', () => ({
+  householdExpensesService: { getMonth: jest.fn() },
+}));
+import { budgetService } from '../../services/budget.service';
+import { summaryService } from '../../services/summary.service';
+import { householdExpensesService } from '../../services/household-expenses.service';
+
+const budgetSvc = budgetService as jest.Mocked<typeof budgetService>;
+const summarySvc = summaryService as jest.Mocked<typeof summaryService>;
+const householdSvc = householdExpensesService as jest.Mocked<typeof householdExpensesService>;
+
 const svc = transactionsService as jest.Mocked<typeof transactionsService>;
 
 const existing = {
@@ -47,11 +62,22 @@ const renderScreen = () => {
 
 const submitLabel = 'Registrar movimiento';
 
+// The amount is typed on the on-screen keypad.
+const typeAmount = (value: string) => {
+  for (const ch of value) {
+    fireEvent.press(screen.getByLabelText(ch === ',' ? 'Coma' : `Tecla ${ch}`));
+  }
+};
+
 describe('MovimientoFormScreen', () => {
   let alert: jest.SpyInstance;
   beforeEach(() => {
     jest.clearAllMocks();
     mockParams = undefined;
+    budgetSvc.getCurrent.mockRejectedValue(new Error('no budget'));
+    summarySvc.get.mockRejectedValue(new Error('x'));
+    summarySvc.getBudgetSpending.mockRejectedValue(new Error('x'));
+    householdSvc.getMonth.mockRejectedValue(new Error('x'));
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
@@ -72,8 +98,8 @@ describe('MovimientoFormScreen', () => {
     svc.create.mockResolvedValue({} as any);
     renderScreen();
     fireEvent.changeText(screen.getByLabelText('Concepto'), '  Almuerzo  ');
-    fireEvent.changeText(screen.getByLabelText('Monto'), '12,50');
-    fireEvent.press(screen.getByText('Comida'));
+    typeAmount('12,50');
+    fireEvent.press(screen.getByText('Transporte'));
     fireEvent.changeText(screen.getByLabelText('Fecha'), '2026-10-09');
     fireEvent.changeText(screen.getByLabelText('Notas (opcional)'), ' con amigos ');
     fireEvent.press(screen.getByText(submitLabel));
@@ -81,7 +107,7 @@ describe('MovimientoFormScreen', () => {
     expect(svc.create).toHaveBeenCalledWith({
       tipo: 'gasto',
       concepto: 'Almuerzo',
-      categoria: 'Comida',
+      categoria: 'Transporte',
       monto: 12.5,
       metodoPago: 'efectivo',
       nombreTarjeta: '',
@@ -99,7 +125,7 @@ describe('MovimientoFormScreen', () => {
     fireEvent.press(screen.getByText('Ingreso variable'));
     expect(screen.queryByText('Categoría')).toBeNull();
     fireEvent.changeText(screen.getByLabelText('Concepto'), 'Freelance');
-    fireEvent.changeText(screen.getByLabelText('Monto'), '300');
+    typeAmount('300');
     fireEvent.press(screen.getByText('Transferencia'));
     fireEvent.press(screen.getByText(submitLabel));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
@@ -122,7 +148,7 @@ describe('MovimientoFormScreen', () => {
     fireEvent.press(screen.getByText('Tarjeta'));
     fireEvent.changeText(screen.getByLabelText('Nombre de la tarjeta'), 'Visa');
     fireEvent.changeText(screen.getByLabelText('Concepto'), 'Cine');
-    fireEvent.changeText(screen.getByLabelText('Monto'), '10');
+    typeAmount('10');
     fireEvent.press(screen.getByText('Familia'));
     fireEvent.press(screen.getByText(submitLabel));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
@@ -134,7 +160,7 @@ describe('MovimientoFormScreen', () => {
     svc.update.mockResolvedValue({} as any);
     renderScreen();
     expect(screen.getByDisplayValue('Supermercado')).toBeTruthy();
-    expect(screen.getByDisplayValue('350.5')).toBeTruthy();
+    expect(screen.getByLabelText('Monto').props.children).toBe('350,5');
     expect(screen.getByDisplayValue('2026-10-05')).toBeTruthy();
     expect(screen.getByDisplayValue('Visa')).toBeTruthy();
     expect(screen.getByDisplayValue('Semanal')).toBeTruthy();
@@ -166,11 +192,106 @@ describe('MovimientoFormScreen', () => {
     expect(svc.create).not.toHaveBeenCalled();
   });
 
-  it.each([['0'], ['-5'], ['abc']])('rejects monto %p', (monto) => {
+  it('does not offer Comida for a new expense and points to Compra', () => {
+    renderScreen();
+    expect(screen.queryByText('Comida')).toBeNull();
+    expect(screen.getByText('La comida se registra desde Compra (botón +).')).toBeTruthy();
+    expect(screen.getByText('Transporte')).toBeTruthy();
+  });
+
+  it('still shows Comida when editing a movement that already has it', () => {
+    mockParams = { transaction: existing };
+    renderScreen();
+    expect(screen.getByText('Comida')).toBeTruthy();
+  });
+
+  describe('amount keypad', () => {
+    it('shows the typed amount big, 0 when empty, and edits it with the keypad', () => {
+      renderScreen();
+      expect(screen.getByLabelText('Monto').props.children).toBe('0');
+      typeAmount('12,5');
+      expect(screen.getByLabelText('Monto').props.children).toBe('12,5');
+      fireEvent.press(screen.getByLabelText('Borrar'));
+      expect(screen.getByLabelText('Monto').props.children).toBe('12,');
+    });
+
+    it('does not accept a second separator or a third decimal', () => {
+      renderScreen();
+      typeAmount('1,2,345');
+      expect(screen.getByLabelText('Monto').props.children).toBe('1,23');
+    });
+
+    it('starts from the saved amount when editing', () => {
+      mockParams = { transaction: existing };
+      renderScreen();
+      expect(screen.getByLabelText('Monto').props.children).toBe('350,5');
+    });
+  });
+
+  describe('budget excess banner', () => {
+    const budget: any = {
+      id: 'b1', name: 'Presupuesto', rates: undefined, autoDebtLines: [],
+      categories: [{ id: 'c1', name: 'Transporte', sortOrder: 1, isDefault: false, expenses: [{ id: 'e1', name: 'Bus', amount: 100, periodicity: 'monthly', currencyCode: null }] }],
+    };
+    const spending = (spent: number) => ({ month: '2026-12', total: spent, unassigned: 0, categories: [{ categoryId: 'c1', name: 'Transporte', spent }] });
+
+    beforeEach(() => {
+      budgetSvc.getCurrent.mockResolvedValue(budget);
+      householdSvc.getMonth.mockResolvedValue({ monedaLocal: 'CUP', monedas: [{ code: 'CUP', symbol: '$' }] } as any);
+    });
+
+    it('warns, without blocking, when the expense would exceed its category budget', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(80) as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      typeAmount('50');
+      expect(await screen.findByText(/Con este gasto superarías el presupuesto de Transporte por .*30/)).toBeTruthy();
+    });
+
+    it('says the budget was already exceeded when it was over before this expense', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(130) as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      typeAmount('20');
+      expect(await screen.findByText(/ya está superado por .*30.*exceso sería de .*50/)).toBeTruthy();
+    });
+
+    it('converts an expense in another currency with the house rate before comparing', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(80) as any);
+      householdSvc.getMonth.mockResolvedValue({ monedaLocal: 'CUP', monedas: [{ code: 'CUP', symbol: '$', tasa: 1 }, { code: 'USD', symbol: 'US$', tasa: 10 }] } as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      fireEvent.press(await screen.findByText('USD'));
+      typeAmount('5');
+      expect(await screen.findByText(/Con este gasto superarías el presupuesto de Transporte por .*30/)).toBeTruthy();
+    });
+
+    it('shows no banner for a foreign currency without a known rate', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(80) as any);
+      householdSvc.getMonth.mockResolvedValue({ monedaLocal: 'CUP', monedas: [{ code: 'CUP', symbol: '$', tasa: 1 }, { code: 'USD', symbol: 'US$', tasa: null }] } as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      fireEvent.press(await screen.findByText('USD'));
+      typeAmount('500');
+      await waitFor(() => expect(summarySvc.getBudgetSpending).toHaveBeenCalled());
+      expect(screen.queryByText(/superarías|ya está superado/)).toBeNull();
+    });
+
+    it('shows no banner while the expense still fits', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(10) as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      typeAmount('20');
+      await waitFor(() => expect(summarySvc.getBudgetSpending).toHaveBeenCalled());
+      expect(screen.queryByText(/superarías|ya está superado/)).toBeNull();
+    });
+  });
+
+  it.each([[''], ['0'], ['0,00']])('rejects monto %p', (monto) => {
     renderScreen();
     fireEvent.changeText(screen.getByLabelText('Concepto'), 'Algo');
-    fireEvent.changeText(screen.getByLabelText('Monto'), monto);
-    fireEvent.press(screen.getByText('Comida'));
+    typeAmount(monto);
+    fireEvent.press(screen.getByText('Transporte'));
     fireEvent.press(screen.getByText(submitLabel));
     expect(screen.getByText('El monto debe ser mayor a cero.')).toBeTruthy();
     expect(svc.create).not.toHaveBeenCalled();
@@ -180,7 +301,7 @@ describe('MovimientoFormScreen', () => {
     renderScreen();
     fireEvent.press(screen.getByText('Ingreso fijo'));
     fireEvent.changeText(screen.getByLabelText('Concepto'), 'Algo');
-    fireEvent.changeText(screen.getByLabelText('Monto'), '10');
+    typeAmount('10');
     fireEvent.changeText(screen.getByLabelText('Fecha'), fecha);
     fireEvent.press(screen.getByText(submitLabel));
     expect(screen.getByText('Ingresa una fecha válida (AAAA-MM-DD).')).toBeTruthy();
@@ -192,11 +313,11 @@ describe('MovimientoFormScreen', () => {
     renderScreen();
     fireEvent.press(screen.getByText('Ingreso fijo'));
     fireEvent.changeText(screen.getByLabelText('Concepto'), 'Sueldo');
-    fireEvent.changeText(screen.getByLabelText('Monto'), '100');
+    typeAmount('100');
     fireEvent.press(screen.getByText(submitLabel));
     await waitFor(() => expect(alert).toHaveBeenCalledWith('Error', 'concepto inválido, otro'));
     expect(mockGoBack).not.toHaveBeenCalled();
     expect(screen.getByDisplayValue('Sueldo')).toBeTruthy();
-    expect(screen.getByDisplayValue('100')).toBeTruthy();
+    expect(screen.getByLabelText('Monto').props.children).toBe('100');
   });
 });

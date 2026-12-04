@@ -94,6 +94,7 @@ export default function AddHouseholdExpenseScreen() {
   const categoria = 'Salidas' as const;
   const [tipo, setTipo] = useState<'mercado' | 'salida'>(isEditing ? 'salida' : 'mercado');
   const [lugar, setLugar] = useState(existingExpense?.lugar ?? '');
+  const [notas, setNotas] = useState(existingExpense?.notas ?? '');
   // Date of the outing: today, yesterday, or a typed day. An existing expense keeps its own date.
   type FechaMode = 'hoy' | 'ayer' | 'otra';
   const initialFecha = existingExpense?.fecha ?? todayLocalISO();
@@ -145,6 +146,7 @@ export default function AddHouseholdExpenseScreen() {
         monto: parseFloat(monto.replace(',', '.')),
         moneda: effectiveMoneda,
         lugar: lugar.trim() || undefined,
+        notas: notas.trim() || undefined,
         mes: fecha.slice(0, 7),
       }),
     onSuccess: (saved: HouseholdExpenseSaved) => {
@@ -167,6 +169,7 @@ export default function AddHouseholdExpenseScreen() {
         monto: parseFloat(monto.replace(',', '.')),
         moneda: effectiveMoneda,
         lugar: lugar.trim() || undefined,
+        notas: notas.trim() || undefined,
         mes: fecha.slice(0, 7),
       }),
     onSuccess: (saved: HouseholdExpenseSaved) => {
@@ -337,6 +340,18 @@ export default function AddHouseholdExpenseScreen() {
               value={lugar}
               onChangeText={setLugar}
               placeholder="Ej: Restaurante X"
+              editable={!isPending}
+            />
+
+            <TextField
+              label="Nota (opcional)"
+              accessibilityLabel="Nota (opcional)"
+              icon="create-outline"
+              value={notas}
+              onChangeText={setNotas}
+              placeholder="Ej: cumple de Ana"
+              maxLength={500}
+              multiline
               editable={!isPending}
             />
 

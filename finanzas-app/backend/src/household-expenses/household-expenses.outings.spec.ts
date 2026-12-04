@@ -34,6 +34,19 @@ describe('HouseholdExpensesService outings budget', () => {
     return { service, repo, budget };
   }
 
+  it('stores the note of an outing, returns it, and keeps it when an update omits it', async () => {
+    const { service, repo } = build();
+    await service.create({ fecha: '2026-11-05', descripcion: 'Cena', monto: 10, moneda: 'CUP', mes: MONTH, notas: 'cumple de Ana' }, HOUSE);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ notes: 'cumple de Ana' }));
+
+    const existing: any = exp({ id: 'e1', notes: 'cumple de Ana', amount: 10, amountLocal: 10 });
+    repo.findOne.mockResolvedValue(existing);
+    const kept: any = await service.update('e1', HOUSE, { descripcion: 'Cena 2' });
+    expect(kept.notas).toBe('cumple de Ana');
+    const changed: any = await service.update('e1', HOUSE, { notas: 'otra' });
+    expect(changed.notas).toBe('otra');
+  });
+
   it('saves a manual expense without a category as Salidas', async () => {
     const { service, repo } = build();
     await service.create({ fecha: '2026-11-05', descripcion: 'Cena', monto: 10, moneda: 'CUP', mes: MONTH }, HOUSE);

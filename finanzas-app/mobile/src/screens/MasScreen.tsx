@@ -1,4 +1,5 @@
 import { Pressable, Text, View } from 'react-native';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { Ionicons } from '@expo/vector-icons';
@@ -9,6 +10,10 @@ import { fonts, radius } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { hasModule, ModuleKey } from '../utils/modules';
 import { Card, PageHeader, Reveal, Screen } from '../components/ui';
+import { netWorthService } from '../services/netWorth.service';
+import { emergencyFundService } from '../services/emergencyFund.service';
+import { summaryService } from '../services/summary.service';
+import { useMoney } from '../hooks/useMoney';
 
 type Nav = NativeStackNavigationProp<MasStackParamList & RootStackParamList>;
 type Destination = keyof (MasStackParamList & RootStackParamList);
@@ -70,13 +75,59 @@ const createStyles = (c: ThemeColors) => ({
   icon: { width: 40, height: 40, borderRadius: radius.md, backgroundColor: c.infoTint, alignItems: 'center' as const, justifyContent: 'center' as const },
   label: { fontFamily: fonts.semibold, fontSize: 15, color: c.onSurface },
   hint: { fontFamily: fonts.regular, fontSize: 12, color: c.onSurfaceVariant, marginTop: 1 },
+  live: { fontFamily: fonts.semibold, fontSize: 13, color: c.onSurface },
 });
+
+const WEEK_DAYS = 7;
+
+/** "2,5 meses" / "1 mes": one decimal at most, comma as separator. */
+function formatMonths(months: number): string {
+  const rounded = Math.round(months * 10) / 10;
+  return `${String(rounded).replace('.', ',')} ${rounded === 1 ? 'mes' : 'meses'}`;
+}
+
+/**
+ * Live value shown at the right of some entries. Each one reuses the query key of its own screen, so
+ * the cache is shared; a failure just hides the value, and a module the edition hides is never asked for.
+ */
+function useLiveValues(has: (module: ModuleKey) => boolean): Partial<Record<Destination, string>> {
+  const fmt = useMoney();
+  const netWorth = useQuery({
+    queryKey: ['net-worth'],
+    queryFn: () => netWorthService.getOverview(),
+    enabled: has('patrimonio'),
+    retry: false,
+  });
+  const coverage = useQuery({
+    queryKey: ['emergency-fund-coverage'],
+    queryFn: () => emergencyFundService.getCoverage(),
+    enabled: has('fondo-emergencia'),
+    retry: false,
+  });
+  const bills = useQuery({
+    queryKey: ['upcoming-bills'],
+    queryFn: () => summaryService.getUpcomingBills(),
+    enabled: has('vencimientos'),
+    retry: false,
+  });
+
+  const values: Partial<Record<Destination, string>> = {};
+  const worth = netWorth.data?.summary?.netWorth;
+  if (typeof worth === 'number') values.Patrimonio = fmt(worth);
+  const months = coverage.data?.monthsCovered;
+  if (typeof months === 'number') values.FondoEmergencia = formatMonths(months);
+  const thisWeek = (bills.data ?? []).filter((b) => b.daysUntilDue <= WEEK_DAYS).length;
+  if (thisWeek > 0) values.Vencimientos = `${thisWeek} esta semana`;
+  return values;
+}
 
 export default function MasScreen() {
   const navigation = useNavigation<Nav>();
   const { user } = useAuth();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+
+  const live = useLiveValues((module) => hasModule(user, module));
 
   const visibleGroups = MAS_GROUPS.map((group) => ({
     ...group,
@@ -108,6 +159,7 @@ export default function MasScreen() {
                     <Text style={styles.label}>{entry.label}</Text>
                     <Text style={styles.hint}>{entry.hint}</Text>
                   </View>
+                  {!!live[entry.to] && <Text style={styles.live}>{live[entry.to]}</Text>}
                   <Ionicons name="chevron-forward" size={18} color={colors.outline} />
                 </Pressable>
               ))}

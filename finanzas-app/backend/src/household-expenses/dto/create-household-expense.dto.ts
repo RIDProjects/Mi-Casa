@@ -3,6 +3,7 @@ import {
   IsNotEmpty,
   IsNumber,
   IsOptional,
+  MaxLength,
   IsEnum,
   IsDateString,
   Min,
@@ -43,6 +44,8 @@ export class CreateHouseholdExpenseDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) montoCUP?: number;
 
   @IsOptional() @IsString() lugar?: string;
+
+  @IsOptional() @IsString() @MaxLength(500) notas?: string;
 
   @IsString() @IsNotEmpty() mes: string;
 }

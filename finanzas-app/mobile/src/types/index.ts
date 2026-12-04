@@ -181,6 +181,8 @@ export interface HouseholdExpense {
   /** @deprecated Equal to montoLocal. Kept for app builds predating multi-currency support. */
   montoCUP: number;
   lugar: string | null;
+  /** Optional free-text note. Absent on older backends. */
+  notas?: string | null;
   mes: string;
   createdAt: string;
 }
@@ -194,6 +196,7 @@ export interface CreateHouseholdExpenseDto {
   /** @deprecated Send `monto`/`moneda` instead. Treated as moneda='CUP' by the backend. */
   montoCUP?: number;
   lugar?: string;
+  notas?: string;
   mes: string;
 }
 
