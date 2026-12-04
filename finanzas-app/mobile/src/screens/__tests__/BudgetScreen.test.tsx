@@ -263,4 +263,58 @@ describe('BudgetScreen', () => {
       expect(screen.getByText('Restablecer valores')).toBeTruthy();
     });
   });
+
+  describe('real spend per category (design 04)', () => {
+    const spending = (over: any = {}) => ({
+      month: '2026-11',
+      categories: [
+        { categoryId: 'c1', name: 'Servicios', spent: 180 },
+        { categoryId: 'c2', name: 'Seguros', spent: 2 },
+      ],
+      unassigned: 0,
+      total: 182,
+      ...over,
+    });
+    const serve = (sp: any) =>
+      mockGet.mockImplementation((url: string) =>
+        Promise.resolve({ data: url.includes('budget-spending') ? sp : [budget()] }),
+      );
+
+    it('shows the month income with what was spent and what is free', async () => {
+      serve(spending());
+      renderBudget();
+      expect(await screen.findByText('Ingreso del mes')).toBeTruthy();
+      // The income also appears in the Ingresos card, so it is expected at least once.
+      expect(screen.getAllByText('US$ 400.00').length).toBeGreaterThan(0);
+      expect(screen.getByText(/US\$ 182\.00 gastados/)).toBeTruthy();
+      expect(screen.getByText(/US\$ 218\.00 libres/)).toBeTruthy();
+    });
+
+    it('shows each category as spent of budgeted with its percentage, the over-budget one first and flagged', async () => {
+      serve(spending());
+      renderBudget();
+      await screen.findByText('Ingreso del mes');
+      const rows = screen.getAllByText(/ de US\$ /);
+      expect(rows[0].props.children).toBe('US$ 180.00 de US$ 150.00');
+      expect(rows[1].props.children).toBe('US$ 2.00 de US$ 10.00');
+      expect(screen.getByTestId('budget-pct-c1').props.children).toBe('120%');
+      expect(screen.getByTestId('budget-over-c1')).toBeTruthy();
+      expect(screen.getByTestId('budget-pct-c2').props.children).toBe('20%');
+      expect(screen.queryByTestId('budget-over-c2')).toBeNull();
+    });
+
+    it('lists the spend that matches no budget category', async () => {
+      serve(spending({ unassigned: 40, total: 222 }));
+      renderBudget();
+      expect(await screen.findByText('Sin categoría de presupuesto')).toBeTruthy();
+      expect(screen.getByText('US$ 40.00')).toBeTruthy();
+    });
+
+    it('keeps the budget-only view when the spend data is not available', async () => {
+      serve('not-a-spending-payload');
+      renderBudget();
+      expect(await screen.findByText('94% del total')).toBeTruthy();
+      expect(screen.queryByText('Ingreso del mes')).toBeNull();
+    });
+  });
 });

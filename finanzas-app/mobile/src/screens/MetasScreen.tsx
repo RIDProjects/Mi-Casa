@@ -67,6 +67,16 @@ const createStyles = (c: ThemeColors) =>
     promptButton: { flex: 1 },
   });
 
+const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+
+/** "jul 2026": the month the goal is planned to be reached (creation date + planned months). Null if unknown. */
+const targetMonthLabel = (createdAt: string, months: number): string | null => {
+  const created = new Date(createdAt);
+  if (isNaN(created.getTime()) || !(months > 0)) return null;
+  const target = new Date(Date.UTC(created.getUTCFullYear(), created.getUTCMonth() + months, 1));
+  return `${MONTHS_ES[target.getUTCMonth()]} ${target.getUTCFullYear()}`;
+};
+
 const errorMessage = (err: any): string => {
   const msg = err?.response?.data?.message || err?.message || 'Error al guardar';
   return Array.isArray(msg) ? msg.join(', ') : msg;
@@ -98,6 +108,13 @@ function GoalCard({ goal, onEdit, onContribute }: { goal: SavingsGoal; onEdit: (
           <Text style={styles.goalName} numberOfLines={2}>
             {goal.emoji ? `${goal.emoji} ` : ''}{goal.nombre}
           </Text>
+          {!isComplete && (
+            <Text style={styles.goalDeadline}>
+              {[`Faltan ${fmt(Math.max(0, goal.montoMeta - goal.ahorrosActuales))}`, targetMonthLabel(goal.createdAt, goal.mesesParaAhorrarla)]
+                .filter(Boolean)
+                .join(' · ')}
+            </Text>
+          )}
           {goal.mesesParaAhorrarla > 0 && (
             <Text style={styles.goalDeadline}>
               {goal.mesesParaAhorrarla} {goal.mesesParaAhorrarla === 1 ? 'mes' : 'meses'} para lograrla
