@@ -177,7 +177,6 @@ const isDebtCategory = (name: string) => name.trim().toLowerCase() === 'deudas';
 
 function CategorySection({ category, autoLines = [], currencies = [], localCurrency = null, rates, onRefresh, onDeleteCategory }: { category: Category; autoLines?: AutoDebtLine[]; currencies?: Currency[]; localCurrency?: string | null; rates?: Rates; onRefresh: () => void; onDeleteCategory: () => void; }) {
   const localSym = localSymbolOf(currencies, localCurrency);
-  const multiCurrency = currencies.length > 1;
   const [open, setOpen] = useState(true);
   const [showModal, setShowModal] = useState(false);
   const [deleteExpense, setDeleteExpense] = useState<Expense | null>(null);
@@ -310,16 +309,6 @@ function CategorySection({ category, autoLines = [], currencies = [], localCurre
                         align="right"
                         onSave={v => updMut.mutate({ id: e.id, data: { amount: parseFloat(v) } })}
                       />
-                      {multiCurrency && (
-                        <select
-                          aria-label={`Moneda de ${e.name}`}
-                          value={e.currencyCode ?? localCurrency ?? ''}
-                          onChange={ev => updMut.mutate({ id: e.id, data: { currencyCode: ev.target.value } })}
-                          className="mt-1 font-body-small text-body-small bg-surface-container border border-outline-variant rounded-lg px-2 py-0.5 text-on-surface-variant cursor-pointer focus:ring-2 focus:ring-primary/30 focus:outline-none"
-                        >
-                          {currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}
-                        </select>
-                      )}
                     </td>
                     <td className="px-4 py-3 text-right font-body-small text-on-surface-variant">{lineSymbolOf(e.currencyCode, currencies, localSym)}{fmt(toMonthly(e.amount, e.periodicity))}</td>
                     <td className="px-4 py-3 text-center">
@@ -414,14 +403,6 @@ function CategorySection({ category, autoLines = [], currencies = [], localCurre
               <label className="label">Monto</label>
               <input type="number" step="0.01" min="0" className="input" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })} placeholder="0.00" required />
             </div>
-            {multiCurrency && (
-              <div>
-                <label className="label" htmlFor="expense-currency">Moneda</label>
-                <select id="expense-currency" aria-label="Moneda" className="input" value={form.currencyCode} onChange={e => setForm({ ...form, currencyCode: e.target.value })}>
-                  {currencies.map(c => <option key={c.code} value={c.code}>{c.code} ({c.symbol})</option>)}
-                </select>
-              </div>
-            )}
             <div>
               <label className="label">Periodicidad</label>
               <select className="input" value={form.periodicity} onChange={e => setForm({ ...form, periodicity: e.target.value as Periodicity })}>
@@ -663,7 +644,6 @@ export default function PresupuestoPage() {
   const { summary, incomeSources, categories } = budget;
   const currencies = budget.currencies ?? [];
   const localSym = localSymbolOf(currencies, budget.localCurrency);
-  const multiCurrency = currencies.length > 1;
   const missingRates = summary.missingRates ?? [];
   const totalAnualIngresos   = summary.totalMonthlyIncome * 12;
   const totalAnualGastos     = summary.totalMonthlyExpenses * 12;
@@ -1138,14 +1118,6 @@ export default function PresupuestoPage() {
               <option value="other">Otro</option>
             </select>
           </div>
-          {multiCurrency && (
-            <div>
-              <label className="label" htmlFor="income-currency">Moneda</label>
-              <select id="income-currency" aria-label="Moneda" className="input" value={incomeForm.currencyCode} onChange={e => setIncomeForm({ ...incomeForm, currencyCode: e.target.value })}>
-                {currencies.map(c => <option key={c.code} value={c.code}>{c.code} ({c.symbol})</option>)}
-              </select>
-            </div>
-          )}
           <div><label className="label">Monto mensual</label><input type="number" step="0.01" min="0" className="input" value={incomeForm.amount} onChange={e => setIncomeForm({ ...incomeForm, amount: e.target.value })} placeholder="0.00" required /></div>
           <div className="flex justify-end gap-3 pt-2">
             <button type="button" onClick={() => { setShowIncomeModal(false); setEditIncomeId(null); setIncomeForm({ ...defaultIncomeForm }); }} className="btn-secondary">Cancelar</button>
