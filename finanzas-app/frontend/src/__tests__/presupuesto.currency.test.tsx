@@ -111,37 +111,35 @@ describe('PresupuestoPage multi-currency', () => {
     expect(screen.queryByText(/Sin tasa de cambio/)).not.toBeInTheDocument();
   });
 
-  it('adds an expense with the chosen currency, defaulting to the local one', async () => {
+  // The budget is made in one currency: no picker anywhere, even when the house has several.
+  it('adds an expense without any currency picker, in the local currency', async () => {
     mockBudget(makeBudget());
     renderPage();
     await screen.findByText('Casa');
     await userEvent.click(screen.getAllByRole('button', { name: 'Gasto' }).find(b => b.querySelector('.lucide-plus'))!);
-    const select = screen.getByLabelText('Moneda') as HTMLSelectElement;
-    expect(select.value).toBe('CUP');
+    expect(screen.queryByLabelText('Moneda')).not.toBeInTheDocument();
     await userEvent.type(screen.getByPlaceholderText(/Netflix/), 'Spotify');
-    await userEvent.type(screen.getByPlaceholderText('0.00'), '5');
-    await userEvent.selectOptions(select, 'USD');
-    await userEvent.click(within(select.closest('form') as HTMLElement).getByRole('button', { name: 'Agregar' }));
-    await waitFor(() => expect(budgetAPI.addExpense).toHaveBeenCalledWith('c1', expect.objectContaining({ name: 'Spotify', amount: 5, currencyCode: 'USD' })));
+    const amount = screen.getByPlaceholderText('0.00');
+    await userEvent.type(amount, '5');
+    await userEvent.click(within(amount.closest('form') as HTMLElement).getByRole('button', { name: 'Agregar' }));
+    await waitFor(() => expect(budgetAPI.addExpense).toHaveBeenCalledWith('c1', expect.objectContaining({ name: 'Spotify', amount: 5, currencyCode: 'CUP' })));
   });
 
-  it('prefills the currency when editing an income and sends it on save', async () => {
+  it('keeps the currency of an existing income when editing it (no picker to change it)', async () => {
     mockBudget(makeBudget());
     renderPage();
     await screen.findByText('Remesa');
     const row = screen.getByText('Remesa').closest('tr') as HTMLElement;
     await userEvent.click(within(row).getAllByRole('button')[0]);
-    const select = screen.getByLabelText('Moneda') as HTMLSelectElement;
-    expect(select.value).toBe('USD');
-    await userEvent.selectOptions(select, 'EUR');
+    expect(screen.queryByLabelText('Moneda')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Actualizar ingreso' }));
-    await waitFor(() => expect(budgetAPI.updateIncome).toHaveBeenCalledWith('i1', expect.objectContaining({ currencyCode: 'EUR' })));
+    await waitFor(() => expect(budgetAPI.updateIncome).toHaveBeenCalledWith('i1', expect.objectContaining({ currencyCode: 'USD' })));
   });
 
-  it('changes the currency of an expense inline', async () => {
+  it('has no inline currency picker on the expense rows', async () => {
     mockBudget(makeBudget());
     renderPage();
-    await userEvent.selectOptions(await screen.findByLabelText('Moneda de Luz'), 'USD');
-    await waitFor(() => expect(budgetAPI.updateExpense).toHaveBeenCalledWith('e2', { currencyCode: 'USD' }));
+    await screen.findByText('Luz');
+    expect(screen.queryByLabelText('Moneda de Luz')).not.toBeInTheDocument();
   });
 });
