@@ -49,7 +49,7 @@ export default function MasStack() {
         component={AddHouseholdExpenseScreen}
         options={({ route }) => ({
           presentation: 'modal',
-          title: route.params?.expenseId ? 'Editar gasto del hogar' : 'Registrar gasto del hogar',
+          title: route.params?.expenseId ? 'Editar salida' : 'Registrar compra',
         })}
       />
     </Stack.Navigator>

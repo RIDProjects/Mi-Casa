@@ -34,6 +34,12 @@ describe('HouseholdExpensesService outings budget', () => {
     return { service, repo, budget };
   }
 
+  it('saves a manual expense without a category as Salidas', async () => {
+    const { service, repo } = build();
+    await service.create({ fecha: '2026-11-05', descripcion: 'Cena', monto: 10, moneda: 'CUP', mes: MONTH }, HOUSE);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'Salidas' }));
+  });
+
   const create = (s: HouseholdExpensesService, categoria: string, monto: number) =>
     s.create({ fecha: '2026-11-05', descripcion: 'Cena', categoria, monto, moneda: 'CUP', mes: MONTH }, HOUSE);
 

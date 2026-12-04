@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,22 +10,20 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
-import { Colors } from '../../theme/colors';
 import { householdExpensesService } from '../../services/household-expenses.service';
 import {
   HouseholdExpense,
   HouseholdExpensesMonth,
   HouseholdExpenseSaved,
-  TransactionCategory,
-  TRANSACTION_CATEGORIES,
 } from '../../types';
 import { GastosStackParamList } from '../../navigation/types';
 import { currentMonthLocal, todayLocalISO } from '../../utils/dates';
 import { resolveCurrency, formatMoney } from '../../utils/currency';
-import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
+import { useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
 import type { ThemeColors } from '../../theme/tokens';
 import { Button, Card, Reveal, Screen, TextField } from '../../components/ui';
+import MercadoPurchaseForm from './MercadoPurchaseForm';
 
 type RouteT = RouteProp<GastosStackParamList, 'AddHouseholdExpense'>;
 
@@ -35,6 +33,11 @@ const createStyles = (c: ThemeColors) =>
     form: { gap: 16 },
     hint: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: c.onSurfaceVariant },
     fieldLabel: { fontFamily: fonts.semibold, fontSize: 12, color: c.onSurfaceVariant, marginBottom: 8, letterSpacing: 0.3 },
+    seg: { flexDirection: 'row', backgroundColor: c.surfaceContainer, borderRadius: radius.md, padding: 4, gap: 4, marginBottom: 12 },
+    segItem: { flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
+    segActive: { backgroundColor: c.panel },
+    segText: { fontFamily: fonts.medium, fontSize: 14, color: c.onSurfaceVariant },
+    segTextActive: { fontFamily: fonts.semibold, color: c.onSurface },
     chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     chip: {
       paddingHorizontal: 14,
@@ -57,7 +60,6 @@ const createStyles = (c: ThemeColors) =>
   });
 
 export default function AddHouseholdExpenseScreen() {
-  const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const navigation = useNavigation();
   const route = useRoute<RouteT>();
@@ -88,7 +90,9 @@ export default function AddHouseholdExpenseScreen() {
     existingExpense ? String(existingExpense.monto ?? existingExpense.montoCUP) : '',
   );
   const [moneda, setMoneda] = useState(existingExpense?.moneda ?? '');
-  const [categoria, setCategoria] = useState<TransactionCategory>(existingExpense?.categoria ?? 'Otros');
+  // Household expenses are only outings: market purchases go to the shopping list.
+  const categoria = 'Salidas' as const;
+  const [tipo, setTipo] = useState<'mercado' | 'salida'>(isEditing ? 'salida' : 'mercado');
   const [lugar, setLugar] = useState(existingExpense?.lugar ?? '');
   const [fecha] = useState(existingExpense?.fecha ?? todayLocalISO());
 
@@ -101,9 +105,12 @@ export default function AddHouseholdExpenseScreen() {
   const outings = monthData?.outings;
   const parsedAmount = parseFloat(monto.replace(',', '.'));
   const exceedBy =
-    categoria === 'Salidas' && !isEditing && outings?.budget != null && parsedAmount > 0 && effectiveMoneda === monedaLocal
+    !isEditing && outings?.budget != null && parsedAmount > 0 && effectiveMoneda === monedaLocal
       ? outings.total + parsedAmount - outings.budget
       : 0;
+
+  // Already over before this outing: say so, then how far over the month would be after saving.
+  const alreadyOver = outings?.budget != null && outings.total > outings.budget ? outings.total - outings.budget : 0;
 
   const notifyBudgetWarning = (saved?: HouseholdExpenseSaved) => {
     const warning = saved?.budgetWarning;
@@ -165,6 +172,12 @@ export default function AddHouseholdExpenseScreen() {
 
   const isPending = createMut.isPending || updateMut.isPending;
 
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      title: isEditing ? 'Editar salida' : tipo === 'mercado' ? 'Registrar compra' : 'Registrar salida',
+    });
+  }, [navigation, isEditing, tipo]);
+
   const handleSubmit = () => {
     if (!effectiveMoneda) {
       Alert.alert('Moneda no disponible', 'Espera a que cargue la moneda de la casa.');
@@ -196,10 +209,34 @@ export default function AddHouseholdExpenseScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <Screen edges={['bottom']} underTabBar={false} contentStyle={styles.content}>
+        {!isEditing && (
+          <View style={styles.seg} accessibilityRole="tablist">
+            {([['mercado', 'Mercado'], ['salida', 'Salida']] as const).map(([key, label]) => (
+              <TouchableOpacity
+                key={key}
+                style={[styles.segItem, tipo === key && styles.segActive]}
+                onPress={() => setTipo(key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: tipo === key }}
+              >
+                <Text style={[styles.segText, tipo === key && styles.segTextActive]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+        {tipo === 'mercado' ? (
+          <MercadoPurchaseForm
+            monthStr={monthStr}
+            monedaLocal={monedaLocal}
+            monedas={monedas.map((m) => m.code)}
+            onSaved={() => navigation.goBack()}
+          />
+        ) : (
+        <>
         <Reveal index={0}>
           <Card style={styles.form}>
             <Text style={styles.hint}>
-              Detalle de los gastos del hogar por lugar (mercado, salidas, shopper). Para un ingreso o un gasto general, usa Movimiento con el botón +.
+              Una salida: restaurante, paseo o cualquier gasto fuera de casa. Para cualquier otro gasto o ingreso, usa Movimiento con el botón +.
             </Text>
             <TextField
               label="Descripción"
@@ -255,31 +292,11 @@ export default function AddHouseholdExpenseScreen() {
               editable={!isPending}
             />
 
-            <View>
-              <Text style={styles.fieldLabel}>Categoría</Text>
-              <View style={styles.chipRow}>
-                {TRANSACTION_CATEGORIES.map((c) => {
-                  const active = categoria === c;
-                  const color = Colors.categories[c] ?? colors.brand;
-                  return (
-                    <TouchableOpacity
-                      key={c}
-                      style={[styles.chip, active && { backgroundColor: color + '26', borderColor: color }]}
-                      onPress={() => setCategoria(c)}
-                      disabled={isPending}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                    >
-                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{c}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            </View>
-
             {exceedBy > 0 && (
               <Text style={styles.warning}>
-                Con esta salida superarías el presupuesto por {formatMoney(exceedBy, monedaLocal)}. Puedes guardarla igualmente.
+                {alreadyOver > 0
+                  ? `El presupuesto de salidas ya está superado por ${formatMoney(alreadyOver, monedaLocal)}. Con esta salida el exceso sería de ${formatMoney(exceedBy, monedaLocal)}. Puedes guardarla igualmente.`
+                  : `Con esta salida superarías el presupuesto por ${formatMoney(exceedBy, monedaLocal)}. Puedes guardarla igualmente.`}
               </Text>
             )}
           </Card>
@@ -294,7 +311,7 @@ export default function AddHouseholdExpenseScreen() {
             style={styles.cancel}
           />
           <Button
-            label={isEditing ? 'Guardar cambios' : 'Registrar gasto del hogar'}
+            label={isEditing ? 'Guardar cambios' : 'Guardar salida'}
             icon="checkmark-outline"
             onPress={handleSubmit}
             loading={isPending}
@@ -302,6 +319,8 @@ export default function AddHouseholdExpenseScreen() {
             style={styles.save}
           />
         </Reveal>
+        </>
+        )}
       </Screen>
     </KeyboardAvoidingView>
   );

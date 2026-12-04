@@ -79,7 +79,7 @@ export default function RegisterChooser({ visible, allowPurchase, onPick, onClos
           <View style={styles.grab} />
           <Text style={styles.title}>¿Qué quieres registrar?</Text>
           {option('movimiento', 'swap-horizontal-outline', 'Movimiento', 'Un gasto o un ingreso')}
-          {allowPurchase && option('compra', 'cart-outline', 'Compra', 'Planifica o anota la compra del hogar')}
+          {allowPurchase && option('compra', 'cart-outline', 'Compra', 'Tienda y productos con su precio')}
           <Pressable style={styles.cancel} onPress={onClose} accessibilityRole="button" accessibilityLabel="Cancelar">
             <Text style={styles.cancelText}>Cancelar</Text>
           </Pressable>

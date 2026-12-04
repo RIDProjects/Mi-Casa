@@ -97,7 +97,7 @@ export class HouseholdExpensesService {
     const expense = this.repo.create({
       date:          dto.fecha,
       description:   dto.descripcion,
-      category:      dto.categoria,
+      category:      dto.categoria ?? HouseholdCategory.SALIDAS,
       amount:        monto,
       currencyCode:  moneda,
       exchangeRate:  rate,
@@ -223,6 +223,8 @@ export class HouseholdExpensesService {
       fecha:       e.date,
       descripcion: e.description,
       categoria:   e.category,
+      // Original category of an expense moved to Salidas by the cleanup (null otherwise).
+      categoriaOriginal: e.legacyCategory ?? null,
       monto:       e.amount,
       moneda:      e.currencyCode,
       montoLocal:  e.amountLocal,

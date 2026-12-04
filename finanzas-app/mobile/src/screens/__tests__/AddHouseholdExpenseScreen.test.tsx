@@ -13,12 +13,17 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 const mockGoBack = jest.fn();
+const mockSetOptions = jest.fn();
 jest.mock('@react-navigation/native', () => ({
-  useNavigation: () => ({ goBack: mockGoBack }),
+  useNavigation: () => ({ goBack: mockGoBack, setOptions: mockSetOptions }),
   useRoute: () => ({ params: undefined }),
 }));
 jest.mock('../../services/household-expenses.service', () => ({
   householdExpensesService: { getMonth: jest.fn(), create: jest.fn(), update: jest.fn() },
+}));
+
+jest.mock('../../services/purchases.service', () => ({
+  purchasesService: { getLists: jest.fn().mockResolvedValue([]), createList: jest.fn(), addItem: jest.fn() },
 }));
 
 const mockGetMonth = householdExpensesService.getMonth as jest.Mock;
@@ -35,6 +40,10 @@ const renderForm = () => {
   );
 };
 
+const openSalida = async () => {
+  fireEvent.press(await screen.findByText('Salida'));
+};
+
 describe('AddHouseholdExpenseScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -44,28 +53,40 @@ describe('AddHouseholdExpenseScreen', () => {
     });
   });
 
-  it('renders the fields, currency options and category chips', async () => {
+  it('opens on Mercado: a purchase form titled Registrar compra', async () => {
     renderForm();
+    expect(await screen.findByText('Tienda o lugar')).toBeTruthy();
+    expect(screen.getByText('Guardar compra')).toBeTruthy();
+    expect(screen.queryByText('Descripción')).toBeNull();
+    expect(mockSetOptions).toHaveBeenLastCalledWith({ title: 'Registrar compra' });
+  });
+
+  it('switching to Salida shows the outing form, retitled, with no category picker', async () => {
+    renderForm();
+    await openSalida();
     expect(screen.getByText('Descripción')).toBeTruthy();
     expect(screen.getByText('Monto')).toBeTruthy();
     expect(screen.getByText('Lugar (opcional)')).toBeTruthy();
     expect(await screen.findByText('CUP')).toBeTruthy();
     expect(screen.getByText('USD')).toBeTruthy();
-    expect(screen.getByText('Comida')).toBeTruthy();
-    expect(screen.getByText('Registrar gasto del hogar')).toBeTruthy();
+    expect(screen.queryByText('Categoría')).toBeNull();
+    expect(screen.queryByText('Comida')).toBeNull();
+    expect(screen.getByText('Guardar salida')).toBeTruthy();
+    expect(mockSetOptions).toHaveBeenLastCalledWith({ title: 'Registrar salida' });
   });
 
   it('tells the user when to use Movimiento instead', async () => {
     renderForm();
-    expect(await screen.findByText(/Detalle de los gastos del hogar por lugar/)).toBeTruthy();
-    expect(screen.getByText(/usa Movimiento con el botón \+/)).toBeTruthy();
+    await openSalida();
+    expect(await screen.findByText(/Para cualquier otro gasto o ingreso, usa Movimiento con el botón \+/)).toBeTruthy();
   });
 
   it('rejects an empty description without calling the mutation', async () => {
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     renderForm();
+    await openSalida();
     await screen.findByText('CUP');
-    fireEvent.press(screen.getByText('Registrar gasto del hogar'));
+    fireEvent.press(screen.getByText('Guardar salida'));
     expect(alertSpy).toHaveBeenCalledWith('Falta la descripción', 'Ingresa una descripción del gasto.');
     expect(mockCreate).not.toHaveBeenCalled();
   });
@@ -73,34 +94,36 @@ describe('AddHouseholdExpenseScreen', () => {
   it('rejects an invalid amount without calling the mutation', async () => {
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     renderForm();
+    await openSalida();
     await screen.findByText('CUP');
     fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Uber');
     fireEvent.changeText(screen.getByPlaceholderText('0.00'), '0');
-    fireEvent.press(screen.getByText('Registrar gasto del hogar'));
+    fireEvent.press(screen.getByText('Guardar salida'));
     expect(alertSpy).toHaveBeenCalledWith('Monto inválido', 'Ingresa un monto mayor a cero.');
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  it('submits a valid expense with the picked currency and category, then goes back', async () => {
+  it('submits a valid outing with the picked currency, always as Salidas, then goes back', async () => {
     mockCreate.mockResolvedValue({});
     renderForm();
+    await openSalida();
     fireEvent.press(await screen.findByText('CUP'));
-    fireEvent.press(screen.getByText('Transporte'));
     fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), '  Uber  ');
     fireEvent.changeText(screen.getByPlaceholderText('0.00'), '12,5');
-    fireEvent.press(screen.getByText('Registrar gasto del hogar'));
+    fireEvent.press(screen.getByText('Guardar salida'));
     await waitFor(() => expect(mockCreate).toHaveBeenCalled());
     expect(mockCreate.mock.calls[0][0]).toMatchObject({
       descripcion: 'Uber',
       monto: 12.5,
       moneda: 'CUP',
-      categoria: 'Transporte',
+      categoria: 'Salidas',
     });
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
   });
 
   it('cancel goes back', async () => {
     renderForm();
+    await openSalida();
     await screen.findByText('CUP');
     fireEvent.press(screen.getByText('Cancelar'));
     expect(mockGoBack).toHaveBeenCalled();
@@ -112,30 +135,34 @@ describe('AddHouseholdExpenseScreen', () => {
       outings: { items: [], total, budget: 120, remaining: 120 - total, exceeded: total > 120 },
     });
 
+    it('says the budget was already exceeded and how much the month would be over after this outing', async () => {
+      mockGetMonth.mockResolvedValue(budgetMonth(130));
+      renderForm();
+      await openSalida();
+      await screen.findByText('USD');
+      fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '38');
+      expect(screen.getByText(/ya está superado por US\$ 10\.00/)).toBeTruthy();
+      expect(screen.getByText(/el exceso sería de US\$ 48\.00/)).toBeTruthy();
+      expect(screen.queryByText(/Con esta salida superarías/)).toBeNull();
+    });
+
     it('warns live with the exceed amount but still saves, then alerts with budgetWarning', async () => {
       const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
       mockGetMonth.mockResolvedValue(budgetMonth(100));
       mockCreate.mockResolvedValue({ budgetWarning: { budget: 120, spent: 138, exceededBy: 18 } });
       renderForm();
+      await openSalida();
       await screen.findByText('USD');
-      fireEvent.press(screen.getByText('Salidas'));
       fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
       expect(screen.queryByText(/Con esta salida superarías el presupuesto/)).toBeNull();
       fireEvent.changeText(screen.getByPlaceholderText('0.00'), '38');
       expect(screen.getByText(/Con esta salida superarías el presupuesto/)).toBeTruthy();
       expect(screen.getByText(/US\$ 18\.00/)).toBeTruthy();
-      fireEvent.press(screen.getByText('Registrar gasto del hogar'));
+      fireEvent.press(screen.getByText('Guardar salida'));
       await waitFor(() => expect(mockCreate).toHaveBeenCalled());
       await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
       expect(alertSpy).toHaveBeenCalledWith('Presupuesto de salidas superado', expect.stringContaining('US$ 18.00'));
-    });
-
-    it('does not warn for other categories', async () => {
-      mockGetMonth.mockResolvedValue(budgetMonth(100));
-      renderForm();
-      await screen.findByText('USD');
-      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '38');
-      expect(screen.queryByText(/Con esta salida superarías/)).toBeNull();
     });
   });
 });
