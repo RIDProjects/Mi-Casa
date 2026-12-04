@@ -45,6 +45,10 @@ export interface Debt {
   /** Rows created before the field existed arrive without it (treated as media). */
   priority?: DebtPriority;
   isPaid: boolean;
+  /** Sum of the abonos (partial payments); `amount` is what is still owed. */
+  paidAmount?: number;
+  /** Share already paid of the original total, 0-100. */
+  progress?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -254,7 +258,8 @@ export interface HouseholdExpensesMonth {
    * backend builds predating this change. */
   monedaLocal?: string;
   /** Currencies available for this house's currency picker. */
-  monedas?: { code: string; symbol: string }[];
+  /** `tasa`: rate to the local currency (1 for the local one, null when unknown). */
+  monedas?: { code: string; symbol: string; tasa?: number | null }[];
 }
 
 // ─── Purchases (Lista de la Compra) ────────────────────────────────────────────
@@ -524,6 +529,8 @@ export interface CreditCard {
   fechaCorte: string | null;
   fechaPago: string | null;
   tipoPago: CardPaymentType;
+  /** Optional minimum payment typed by the user; null when not set. */
+  pagoMinimo?: number | null;
   createdAt: string;
   updatedAt: string;
   utilizationPercent: number;
@@ -543,6 +550,8 @@ export interface CreditCardPayload {
   fechaCorte?: string;
   fechaPago?: string;
   tipoPago?: CardPaymentType;
+  /** null clears a previously saved minimum payment. */
+  pagoMinimo?: number | null;
 }
 
 // ─── Cuotas ──────────────────────────────────────────────────────────────────

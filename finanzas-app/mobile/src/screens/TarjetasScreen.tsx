@@ -161,6 +161,7 @@ function CardRow({
           {daysLeft !== null && <Badge label={`Pago en ${daysLeft}d`} tone={urgency} />}
         </View>
         {!!dates && <Text style={styles.meta}>{dates}</Text>}
+        {item.pagoMinimo != null && <Text style={styles.meta}>{`Pago mínimo: ${fmt(Number(item.pagoMinimo))}`}</Text>}
       </View>
     </Card>
   );

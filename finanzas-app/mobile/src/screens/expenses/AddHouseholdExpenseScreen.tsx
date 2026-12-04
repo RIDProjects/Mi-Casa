@@ -17,7 +17,7 @@ import {
   HouseholdExpenseSaved,
 } from '../../types';
 import { GastosStackParamList } from '../../navigation/types';
-import { currentMonthLocal, todayLocalISO } from '../../utils/dates';
+import { currentMonthLocal, isValidPastOrTodayISO, todayLocalISO, yesterdayLocalISO } from '../../utils/dates';
 import { resolveCurrency, formatMoney } from '../../utils/currency';
 import { useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
@@ -94,7 +94,14 @@ export default function AddHouseholdExpenseScreen() {
   const categoria = 'Salidas' as const;
   const [tipo, setTipo] = useState<'mercado' | 'salida'>(isEditing ? 'salida' : 'mercado');
   const [lugar, setLugar] = useState(existingExpense?.lugar ?? '');
-  const [fecha] = useState(existingExpense?.fecha ?? todayLocalISO());
+  // Date of the outing: today, yesterday, or a typed day. An existing expense keeps its own date.
+  type FechaMode = 'hoy' | 'ayer' | 'otra';
+  const initialFecha = existingExpense?.fecha ?? todayLocalISO();
+  const [fechaMode, setFechaMode] = useState<FechaMode>(
+    initialFecha === todayLocalISO() ? 'hoy' : initialFecha === yesterdayLocalISO() ? 'ayer' : 'otra',
+  );
+  const [fechaOtra, setFechaOtra] = useState(initialFecha);
+  const fecha = fechaMode === 'hoy' ? todayLocalISO() : fechaMode === 'ayer' ? yesterdayLocalISO() : fechaOtra.trim();
 
   // The picked currency wins; until the user picks one, the house's local
   // currency applies (resolved once the month data loads).
@@ -104,9 +111,12 @@ export default function AddHouseholdExpenseScreen() {
   // in outings.total) when the month has a budget.
   const outings = monthData?.outings;
   const parsedAmount = parseFloat(monto.replace(',', '.'));
+  // The budget is in the local currency, so an outing in another currency is converted with its
+  // rate; without a known rate there is nothing reliable to compare, so no warning.
+  const rate = effectiveMoneda === monedaLocal ? 1 : monedas.find((m) => m.code === effectiveMoneda)?.tasa ?? null;
   const exceedBy =
-    !isEditing && outings?.budget != null && parsedAmount > 0 && effectiveMoneda === monedaLocal
-      ? outings.total + parsedAmount - outings.budget
+    !isEditing && outings?.budget != null && parsedAmount > 0 && rate != null
+      ? outings.total + parsedAmount * rate - outings.budget
       : 0;
 
   // Already over before this outing: say so, then how far over the month would be after saving.
@@ -135,7 +145,7 @@ export default function AddHouseholdExpenseScreen() {
         monto: parseFloat(monto.replace(',', '.')),
         moneda: effectiveMoneda,
         lugar: lugar.trim() || undefined,
-        mes: monthStr,
+        mes: fecha.slice(0, 7),
       }),
     onSuccess: (saved: HouseholdExpenseSaved) => {
       invalidate();
@@ -157,7 +167,7 @@ export default function AddHouseholdExpenseScreen() {
         monto: parseFloat(monto.replace(',', '.')),
         moneda: effectiveMoneda,
         lugar: lugar.trim() || undefined,
-        mes: monthStr,
+        mes: fecha.slice(0, 7),
       }),
     onSuccess: (saved: HouseholdExpenseSaved) => {
       invalidate();
@@ -181,6 +191,10 @@ export default function AddHouseholdExpenseScreen() {
   const handleSubmit = () => {
     if (!effectiveMoneda) {
       Alert.alert('Moneda no disponible', 'Espera a que cargue la moneda de la casa.');
+      return;
+    }
+    if (fechaMode === 'otra' && !isValidPastOrTodayISO(fechaOtra)) {
+      Alert.alert('Fecha inválida', 'Usa el formato AAAA-MM-DD y una fecha que no sea futura.');
       return;
     }
     if (!descripcion.trim()) {
@@ -281,6 +295,40 @@ export default function AddHouseholdExpenseScreen() {
                 })}
               </View>
             </View>
+
+            <View>
+              <Text style={styles.fieldLabel}>Fecha</Text>
+              <View style={styles.chipRow}>
+                {([['hoy', 'Hoy'], ['ayer', 'Ayer'], ['otra', 'Otra']] as const).map(([key, label]) => {
+                  const active = fechaMode === key;
+                  return (
+                    <TouchableOpacity
+                      key={key}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => setFechaMode(key)}
+                      disabled={isPending}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+            {fechaMode === 'otra' && (
+              <TextField
+                label="Fecha (AAAA-MM-DD)"
+                accessibilityLabel="Fecha (AAAA-MM-DD)"
+                icon="calendar-outline"
+                value={fechaOtra}
+                onChangeText={setFechaOtra}
+                placeholder="2026-11-25"
+                keyboardType="numbers-and-punctuation"
+                maxLength={10}
+                editable={!isPending}
+              />
+            )}
 
             <TextField
               label="Lugar (opcional)"

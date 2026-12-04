@@ -1,4 +1,4 @@
-import { parseLocalDate, todayLocalISO, currentMonthLocal } from '../dates';
+import { parseLocalDate, todayLocalISO, currentMonthLocal, yesterdayLocalISO, isValidPastOrTodayISO } from '../dates';
 
 describe('dates (TZ=America/Havana)', () => {
   afterEach(() => {
@@ -31,5 +31,22 @@ describe('dates (TZ=America/Havana)', () => {
   it('currentMonthLocal stays in the local month on the last day', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-10-31T23:30:00-04:00'));
     expect(currentMonthLocal()).toBe('2026-10');
+  });
+
+  it('yesterdayLocalISO crosses month and year boundaries', () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 0, 1, 12, 0, 0));
+    expect(yesterdayLocalISO()).toBe('2025-12-31');
+    jest.setSystemTime(new Date(2026, 2, 1, 12, 0, 0));
+    expect(yesterdayLocalISO()).toBe('2026-02-28');
+  });
+
+  it('isValidPastOrTodayISO accepts today and earlier real dates only', () => {
+    jest.useFakeTimers().setSystemTime(new Date(2026, 10, 30, 12, 0, 0));
+    expect(isValidPastOrTodayISO('2026-11-30')).toBe(true);
+    expect(isValidPastOrTodayISO('2026-01-05')).toBe(true);
+    expect(isValidPastOrTodayISO('2026-12-01')).toBe(false); // future
+    expect(isValidPastOrTodayISO('2026-02-30')).toBe(false); // not a real day
+    expect(isValidPastOrTodayISO('30/11/2026')).toBe(false);
+    expect(isValidPastOrTodayISO('')).toBe(false);
   });
 });

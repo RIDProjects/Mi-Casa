@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AddHouseholdExpenseScreen from '../expenses/AddHouseholdExpenseScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import { householdExpensesService } from '../../services/household-expenses.service';
+import { yesterdayLocalISO } from '../../utils/dates';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -121,6 +122,40 @@ describe('AddHouseholdExpenseScreen', () => {
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
   });
 
+  it('lets the user pick the date of the outing: today by default, yesterday, or another day', async () => {
+    mockCreate.mockResolvedValue({});
+    renderForm();
+    await openSalida();
+    await screen.findByText('CUP');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '10');
+    fireEvent.press(screen.getByText('Ayer'));
+    fireEvent.press(screen.getByText('Guardar salida'));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    const sent = mockCreate.mock.calls[0][0];
+    expect(sent.fecha).toBe(yesterdayLocalISO());
+    expect(sent.mes).toBe(yesterdayLocalISO().slice(0, 7));
+  });
+
+  it('accepts a typed date for "Otra" and rejects a future or malformed one', async () => {
+    mockCreate.mockResolvedValue({});
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    renderForm();
+    await openSalida();
+    await screen.findByText('CUP');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '10');
+    fireEvent.press(screen.getByText('Otra'));
+    fireEvent.changeText(screen.getByLabelText('Fecha (AAAA-MM-DD)'), '2999-01-01');
+    fireEvent.press(screen.getByText('Guardar salida'));
+    expect(alertSpy).toHaveBeenCalledWith('Fecha inválida', expect.any(String));
+    expect(mockCreate).not.toHaveBeenCalled();
+    fireEvent.changeText(screen.getByLabelText('Fecha (AAAA-MM-DD)'), '2026-01-05');
+    fireEvent.press(screen.getByText('Guardar salida'));
+    await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+    expect(mockCreate.mock.calls[0][0]).toMatchObject({ fecha: '2026-01-05', mes: '2026-01' });
+  });
+
   it('cancel goes back', async () => {
     renderForm();
     await openSalida();
@@ -133,6 +168,34 @@ describe('AddHouseholdExpenseScreen', () => {
       monedaLocal: 'USD',
       monedas: [{ code: 'USD', symbol: '$' }],
       outings: { items: [], total, budget: 120, remaining: 120 - total, exceeded: total > 120 },
+    });
+
+    it('converts an outing in another currency with its rate before comparing it with the budget', async () => {
+      mockGetMonth.mockResolvedValue({
+        monedaLocal: 'CUP',
+        monedas: [{ code: 'CUP', symbol: '$', tasa: 1 }, { code: 'USD', symbol: 'US$', tasa: 985 }],
+        outings: { items: [], total: 5000, budget: 6000, remaining: 1000, exceeded: false },
+      });
+      renderForm();
+      await openSalida();
+      fireEvent.press(await screen.findByText('USD'));
+      fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '2');
+      // 2 USD = 1,970 CUP: 5,000 + 1,970 - 6,000 = 970 over
+      expect(screen.getByText(/Con esta salida superarías el presupuesto por 970\.00 CUP/)).toBeTruthy();
+    });
+
+    it('shows no warning for another currency when its rate is unknown', async () => {
+      mockGetMonth.mockResolvedValue({
+        monedaLocal: 'CUP',
+        monedas: [{ code: 'CUP', symbol: '$', tasa: 1 }, { code: 'USD', symbol: 'US$', tasa: null }],
+        outings: { items: [], total: 5990, budget: 6000, remaining: 10, exceeded: false },
+      });
+      renderForm();
+      await openSalida();
+      fireEvent.press(await screen.findByText('USD'));
+      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '50');
+      expect(screen.queryByText(/superarías el presupuesto/)).toBeNull();
     });
 
     it('says the budget was already exceeded and how much the month would be over after this outing', async () => {

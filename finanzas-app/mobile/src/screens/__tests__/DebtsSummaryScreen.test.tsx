@@ -17,8 +17,17 @@ import { debtsService } from '../../services/debts.service';
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../services/debts.service', () => ({
-  debtsService: { getAll: jest.fn(), getSummary: jest.fn(), getOffset: jest.fn(), markAsPaid: jest.fn(), delete: jest.fn() },
+  debtsService: { getAll: jest.fn(), getSummary: jest.fn(), getOffset: jest.fn(), markAsPaid: jest.fn(), delete: jest.fn(), addPayment: jest.fn() },
 }));
+
+jest.mock('../../services/summary.service', () => ({ summaryService: { getDebtHealth: jest.fn() } }));
+import { summaryService } from '../../services/summary.service';
+
+const healthSvc = summaryService as jest.Mocked<typeof summaryService>;
+const health = (over: any = {}) => ({
+  status: 'bien', debtToIncomePercent: 14, monthlyIncome: 1000, monthlyDebtService: 140, available: 300,
+  extraPayment: 100, totalBalance: 900, monthsToPayoff: 6, horizon: 'corto', feasible: true, lines: [], ...over,
+});
 
 const svc = debtsService as jest.Mocked<typeof debtsService>;
 
@@ -26,8 +35,10 @@ const debt = (over: any = {}) => ({
   id: 'd1', personName: 'Juan', amount: 100, type: 'they_owe_me', isPaid: false, createdAt: '', updatedAt: '', ...over,
 });
 
+let client: QueryClient;
 const renderScreen = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  jest.spyOn(client, 'invalidateQueries');
   return render(
     <QueryClientProvider client={client}>
       <ThemeProvider>
@@ -41,6 +52,78 @@ describe('DebtsSummaryScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     svc.getOffset.mockResolvedValue({ owedToMe: 0, items: [], totalCovered: 0, totalPending: 0, remainingPool: 0 });
+    healthSvc.getDebtHealth.mockResolvedValue(null);
+  });
+
+  describe('abonos (partial payments)', () => {
+    const owed = (over: any = {}) => debt({ id: 'a', personName: 'Alba', amount: 700, type: 'i_owe', priority: 'alta', paidAmount: 300, progress: 30, ...over });
+    const load = (d: any) => {
+      svc.getAll.mockResolvedValue([d]);
+      svc.getSummary.mockResolvedValue({ totalTheyOweMe: 0, totalIOwe: Number(d.amount), balance: -Number(d.amount) });
+    };
+
+    it('shows how much of a debt has been paid', async () => {
+      load(owed());
+      renderScreen();
+      expect(await screen.findByText('30% pagado · abonado US$ 300.00')).toBeTruthy();
+    });
+
+    it('shows nothing about payments on a debt without abonos', async () => {
+      load(owed({ paidAmount: 0, progress: 0 }));
+      renderScreen();
+      await screen.findByText('Alba');
+      expect(screen.queryByText(/% pagado/)).toBeNull();
+    });
+
+    it('registers an abono from the card and refreshes the lists', async () => {
+      load(owed());
+      svc.addPayment.mockResolvedValue({} as any);
+      renderScreen();
+      fireEvent.press(await screen.findByLabelText('Abonar a la deuda de Alba'));
+      fireEvent.changeText(screen.getByLabelText('Monto del abono'), '150,5');
+      fireEvent.press(screen.getByText('Guardar abono'));
+      await waitFor(() => expect(svc.addPayment).toHaveBeenCalledWith('a', 150.5));
+      expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['debts'] });
+      expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['debt-health'] });
+    });
+
+    it('rejects an empty abono or one bigger than what is owed, without calling the service', async () => {
+      load(owed());
+      renderScreen();
+      fireEvent.press(await screen.findByLabelText('Abonar a la deuda de Alba'));
+      fireEvent.press(screen.getByText('Guardar abono'));
+      expect(screen.getByText('Ingresa un monto mayor a cero.')).toBeTruthy();
+      fireEvent.changeText(screen.getByLabelText('Monto del abono'), '700.01');
+      fireEvent.press(screen.getByText('Guardar abono'));
+      expect(screen.getByText('No puede ser mayor que lo que se debe (US$ 700.00).')).toBeTruthy();
+      expect(svc.addPayment).not.toHaveBeenCalled();
+    });
+
+    it('does not offer Abonar on a debt that is already paid', async () => {
+      svc.getAll.mockResolvedValue([debt({ id: 'p', personName: 'Pablo', amount: 0, type: 'i_owe', isPaid: true })]);
+      svc.getSummary.mockResolvedValue({ totalTheyOweMe: 0, totalIOwe: 0, balance: 0 });
+      renderScreen();
+      await screen.findByText('Pablo');
+      expect(screen.queryByLabelText('Abonar a la deuda de Pablo')).toBeNull();
+    });
+  });
+
+  it('shows the debt-health verdict under the summary when there are debts', async () => {
+    svc.getAll.mockResolvedValue([debt({ id: 'a', personName: 'Alba', amount: 100, type: 'i_owe' })]);
+    svc.getSummary.mockResolvedValue({ totalTheyOweMe: 0, totalIOwe: 100, balance: -100 });
+    healthSvc.getDebtHealth.mockResolvedValue(health({ status: 'riesgo' }) as any);
+    renderScreen();
+    expect(await screen.findByText('Tus deudas están en riesgo')).toBeTruthy();
+  });
+
+  it('shows no verdict when the backend has none or there are no debts', async () => {
+    svc.getAll.mockResolvedValue([debt({ id: 'a', personName: 'Alba', amount: 100, type: 'i_owe' })]);
+    svc.getSummary.mockResolvedValue({ totalTheyOweMe: 0, totalIOwe: 100, balance: -100 });
+    healthSvc.getDebtHealth.mockResolvedValue(health({ status: 'sin_deudas' }) as any);
+    renderScreen();
+    await screen.findByText('Alba');
+    expect(screen.queryByText('Vas bien con tus deudas')).toBeNull();
+    expect(screen.queryByText('Tus deudas están en riesgo')).toBeNull();
   });
 
   it('shows the priority and coverage of each debt I owe and what passes to the budget', async () => {
