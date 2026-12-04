@@ -115,6 +115,23 @@ describe('FondoEmergenciaScreen', () => {
     expect(screen.getByText('US$ 1,000.00')).toBeTruthy(); // total monthly expenses
   });
 
+  it('says how many days of expenses the fund covers and how much is missing to reach the target', async () => {
+    svc.getAll.mockResolvedValue([fund]);
+    svc.getCoverage.mockResolvedValue(coverage);
+    renderScreen();
+    expect(await screen.findByText('Te alcanza para unos 120 días de gastos')).toBeTruthy();
+    expect(screen.getByText('Faltan US$ 2,000.00 para cubrir 6 meses')).toBeTruthy();
+  });
+
+  it('says nothing about days or what is missing when there is no coverage and the target is reached', async () => {
+    svc.getAll.mockResolvedValue([{ ...fund, currentBalance: '6000.00' }]);
+    svc.getCoverage.mockResolvedValue({ ...coverage, monthsCovered: 0 });
+    renderScreen();
+    await screen.findByText('Mi Fondo de Emergencia');
+    expect(screen.queryByText(/Te alcanza para/)).toBeNull();
+    expect(screen.queryByText(/^Faltan /)).toBeNull();
+  });
+
   it('maps the critical and safe coverage statuses', async () => {
     svc.getAll.mockResolvedValue([fund]);
     svc.getCoverage.mockResolvedValue({ ...coverage, monthsCovered: 1.5, status: 'critical' });

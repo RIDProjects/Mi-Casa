@@ -110,6 +110,13 @@ describe('TarjetasScreen', () => {
     expect(screen.getAllByText('US$ 200.00').length).toBeGreaterThan(0);
   });
 
+  it('shows the minimum payment on a card that has one, and nothing on a card without it', async () => {
+    svc.getAll.mockResolvedValue([{ ...visa, pagoMinimo: 3890 }, master] as any);
+    renderScreen();
+    expect(await screen.findByText('Pago mínimo: US$ 3,890.00')).toBeTruthy();
+    expect(screen.getAllByText(/^Pago mínimo:/)).toHaveLength(1);
+  });
+
   it('navigates to the form to create and to edit', async () => {
     svc.getAll.mockResolvedValue([visa] as any);
     renderScreen();

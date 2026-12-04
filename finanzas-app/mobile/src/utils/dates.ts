@@ -17,6 +17,22 @@ export function todayLocalISO(): string {
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
 }
 
+export function yesterdayLocalISO(): string {
+  const d = new Date();
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** True for a real calendar day written AAAA-MM-DD that is today or earlier. */
+export function isValidPastOrTodayISO(value: string): boolean {
+  const match = DATE_ONLY.exec(value.trim());
+  if (!match) return false;
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(y, m - 1, d);
+  if (date.getFullYear() !== y || date.getMonth() !== m - 1 || date.getDate() !== d) return false;
+  return value.trim() <= todayLocalISO();
+}
+
 export function currentMonthLocal(): string {
   return todayLocalISO().slice(0, 7);
 }

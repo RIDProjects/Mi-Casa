@@ -73,6 +73,24 @@ export const isDebtsCategory = (cat: BudgetCategory) => cat.name.trim().toLowerC
 export const categoryAutoLines = (cat: BudgetCategory, budget: Pick<Budget, 'autoDebtLines'>): AutoDebtLine[] =>
   isDebtsCategory(cat) ? budget.autoDebtLines ?? [] : [];
 
+/**
+ * Budgeted vs real spend of the month for the budget category named `name` (first same-name match,
+ * case-insensitive, like the backend's spend rule). Null when there is no such category, no spend
+ * data, or nothing budgeted for it.
+ */
+export const categoryBudgetRoom = (
+  budget: Pick<Budget, 'categories' | 'autoDebtLines' | 'rates'> | null | undefined,
+  spending: { categories: { categoryId: string; spent: number }[] } | null | undefined,
+  name: string,
+): { budgeted: number; spent: number } | null => {
+  if (!budget || !spending || !name) return null;
+  const cat = (budget.categories ?? []).find((c) => c.name.trim().toLowerCase() === name.trim().toLowerCase());
+  if (!cat) return null;
+  const budgeted = categoryMonthlyTotal(cat, budget.rates) + categoryAutoLines(cat, budget).reduce((s, l) => s + Number(l.monthlyAmount), 0);
+  if (budgeted <= 0) return null;
+  return { budgeted, spent: spending.categories.find((c) => c.categoryId === cat.id)?.spent ?? 0 };
+};
+
 export const errorMessage = (err: any): string => {
   const msg = err?.response?.data?.message || err?.message || 'Error al guardar';
   return Array.isArray(msg) ? msg.join(', ') : msg;

@@ -7,6 +7,7 @@ import { PermissionGuard } from '../common/guards/permission.guard';
 import { RequirePermission } from '../common/decorators/require-permission.decorator';
 import { CreateDebtDto } from './dto/create-debt.dto';
 import { UpdateDebtDto } from './dto/update-debt.dto';
+import { CreateDebtPaymentDto } from './dto/create-debt-payment.dto';
 
 @ApiTags('Deudas')
 @ApiBearerAuth()
@@ -58,6 +59,21 @@ export class DebtsController {
   update(@Param('id') id: string, @Body() dto: UpdateDebtDto, @Request() req) {
     const houseId = requireHouseId(req.user);
     return this.debtsService.update(id, houseId, dto);
+  }
+
+  @Get(':id/payments') @RequirePermission('debts', 'view') @ApiOperation({ summary: 'Abonos de una deuda' })
+  listPayments(@Param('id') id: string, @Request() req) {
+    return this.debtsService.listPayments(id, requireHouseId(req.user));
+  }
+
+  @Post(':id/payments') @RequirePermission('debts', 'edit') @ApiOperation({ summary: 'Registrar un abono' })
+  addPayment(@Param('id') id: string, @Body() dto: CreateDebtPaymentDto, @Request() req) {
+    return this.debtsService.addPayment(id, requireHouseId(req.user), dto);
+  }
+
+  @Delete(':id/payments/:paymentId') @RequirePermission('debts', 'edit') @ApiOperation({ summary: 'Deshacer un abono' })
+  removePayment(@Param('id') id: string, @Param('paymentId') paymentId: string, @Request() req) {
+    return this.debtsService.removePayment(id, paymentId, requireHouseId(req.user));
   }
 
   @Delete(':id') @RequirePermission('debts', 'delete')

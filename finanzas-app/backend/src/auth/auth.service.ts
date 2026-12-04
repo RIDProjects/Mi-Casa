@@ -13,6 +13,8 @@ import { CURRENCY_META } from '../house-currencies/house-currencies.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { NotificationsService } from '../notifications/notifications.service';
+import { modulesForCountry } from '../common/editions';
+import { UpdateProfileDto } from './dto/update-profile.dto';
 import { toSafeUser } from '../users/safe-user';
 import { normalizeEmail, emailMatch } from '../common/utils/normalize-email';
 
@@ -149,7 +151,7 @@ export class AuthService {
   async login(dto: LoginDto) {
     const user = await this.userRepo.findOne({
       where: { email: emailMatch(dto.email), isActive: true },
-      select: ['id', 'email', 'name', 'password', 'isActive', 'tokenVersion', 'activeHouseId', 'plan'],
+      select: ['id', 'email', 'name', 'password', 'isActive', 'tokenVersion', 'activeHouseId', 'plan', 'country'],
       relations: ['roles', 'roles.permissions', 'houses'],
     });
     if (!user) throw new UnauthorizedException('Credenciales inválidas');
@@ -174,6 +176,8 @@ export class AuthService {
       access_token: token,
       user: {
         ...result,
+        country: user.country ?? null,
+        modules: modulesForCountry(user.country),
         house: activeHouse ? { id: activeHouse.id, name: activeHouse.name } : null,
         houses: isAdmin ? [] : (user.houses?.map(h => ({ id: h.id, name: h.name })) || []),
       },
@@ -199,6 +203,13 @@ export class AuthService {
       house: activeHouse ? { id: activeHouse.id, name: activeHouse.name } : null,
       houses: user.houses?.map(h => ({ id: h.id, name: h.name })) || [],
     };
+  }
+
+  async updateProfile(userId: string, dto: UpdateProfileDto) {
+    if (dto.country !== undefined) {
+      await this.userRepo.update(userId, { country: dto.country });
+    }
+    return this.getProfile(userId);
   }
 
   private hashResetToken(token: string): string {

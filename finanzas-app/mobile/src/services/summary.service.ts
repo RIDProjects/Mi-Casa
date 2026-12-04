@@ -1,5 +1,5 @@
 import apiClient from './apiClient';
-import { DebtHealth, MonthlySummary, UpcomingBill } from '../types';
+import { BudgetSpending, DebtHealth, MonthlySummary, UpcomingBill } from '../types';
 import { toMonthlySummary } from '../utils/summary';
 
 export const summaryService = {
@@ -12,6 +12,13 @@ export const summaryService = {
   getDebtHealth: async (): Promise<DebtHealth | null> => {
     const res = await apiClient.get<DebtHealth>('/summary/debt-health');
     return res.data && typeof res.data.status === 'string' ? res.data : null;
+  },
+
+  // null when the payload is not the expected shape (older backend), so the budget screen keeps its budget-only view.
+  getBudgetSpending: async (month: string): Promise<BudgetSpending | null> => {
+    const res = await apiClient.get<BudgetSpending>(`/summary/budget-spending?month=${month}`);
+    const d = res.data;
+    return d && Array.isArray(d.categories) && typeof d.total === 'number' ? d : null;
   },
 
   getUpcomingBills: async (days = 30): Promise<UpcomingBill[]> => {

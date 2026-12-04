@@ -7,6 +7,8 @@ import { Menu } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { enhanceTables } from '../../lib/tableEnhancer';
 import { revealOnScroll } from '../../lib/scrollReveal';
+import { isModuleVisible, moduleKeyForPath } from '../../lib/editions';
+import CountryDialog from './CountryDialog';
 
 /**
  * The shell (sidebar + top bar + auth guard) lives once in _app, so it persists across navigations:
@@ -21,7 +23,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isAdminGlobal } = useAuthStore();
+  const { isAuthenticated, isAdminGlobal, user } = useAuthStore();
   const router = useRouter();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const isAdminRoute = router.pathname.startsWith('/admin');
@@ -38,6 +40,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       router.replace('/dashboard');
     }
   }, [isAuthenticated, isAdminRoute, isAdmin, router]);
+
+  // Pages hidden for the user's edition are not reachable by URL either.
+  const hiddenForEdition = !isModuleVisible(moduleKeyForPath(router.pathname) ?? undefined, user?.modules);
+  useEffect(() => {
+    if (isAuthenticated && hiddenForEdition) router.replace('/dashboard');
+  }, [isAuthenticated, hiddenForEdition, router]);
 
   // Blocks below the fold ease in the first time they scroll into view
   useEffect(() => revealOnScroll(pageRef.current), [router.pathname]);
@@ -70,6 +78,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-bg flex min-h-screen text-on-surface">
+      <CountryDialog />
       <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
       <div className="relative z-[1] flex-1 flex flex-col overflow-hidden">
         {/* Mobile top bar */}
@@ -88,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <main className="flex-1 overflow-auto">
           {/* Keyed by route so the entrance animation replays on every navigation */}
           <div ref={pageRef} key={router.pathname} className="page-enter mx-auto w-full max-w-[1400px] p-4 sm:p-6 lg:p-10">
-            <ShellContext.Provider value>{children}</ShellContext.Provider>
+            <ShellContext.Provider value>{hiddenForEdition ? null : children}</ShellContext.Provider>
           </div>
         </main>
       </div>

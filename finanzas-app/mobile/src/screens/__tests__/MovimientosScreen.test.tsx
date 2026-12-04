@@ -120,14 +120,55 @@ describe('MovimientosScreen', () => {
     expect(await screen.findByText('Sueldo')).toBeTruthy();
   });
 
-  it('opens the form to register and to edit', async () => {
+  it('opens the form to edit a movement (registering lives in the center + button)', async () => {
     svc.getByMonth.mockResolvedValue([groceries] as any);
     renderScreen();
     await screen.findByText('Supermercado');
-    fireEvent.press(screen.getByText('Registrar movimiento'));
-    expect(mockNavigate).toHaveBeenCalledWith('MovimientoForm', undefined);
+    expect(screen.queryByText('Registrar movimiento')).toBeNull();
     fireEvent.press(screen.getByText('Supermercado'));
     expect(mockNavigate).toHaveBeenCalledWith('MovimientoForm', { transaction: groceries });
+  });
+
+  describe('filters and day groups', () => {
+    it('filters the list by type without changing the month totals', async () => {
+      svc.getByMonth.mockResolvedValue([salary, freelance, groceries] as any);
+      renderScreen();
+      await screen.findByText('Sueldo');
+
+      fireEvent.press(screen.getByLabelText('Filtro Gastos'));
+      expect(screen.queryByText('Sueldo')).toBeNull();
+      expect(screen.getByText('Supermercado')).toBeTruthy();
+      expect(screen.getByText('US$ 849.50')).toBeTruthy(); // balance keeps the whole month
+
+      fireEvent.press(screen.getByLabelText('Filtro Ingresos'));
+      expect(screen.getByText('Sueldo')).toBeTruthy();
+      expect(screen.getByText('Freelance')).toBeTruthy();
+      expect(screen.queryByText('Supermercado')).toBeNull();
+
+      fireEvent.press(screen.getByLabelText('Filtro Todos'));
+      expect(screen.getByText('Supermercado')).toBeTruthy();
+    });
+
+    it('shows the empty state when the filter matches nothing', async () => {
+      svc.getByMonth.mockResolvedValue([groceries] as any);
+      renderScreen();
+      await screen.findByText('Supermercado');
+      fireEvent.press(screen.getByLabelText('Filtro Ingresos'));
+      expect(screen.getByText('Sin movimientos')).toBeTruthy();
+    });
+
+    it('groups the movements of a day under one header', async () => {
+      const today = new Date();
+      const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+      svc.getByMonth.mockResolvedValue([
+        { ...groceries, id: 'a', concepto: 'Pan', fecha: iso },
+        { ...groceries, id: 'b', concepto: 'Leche', fecha: iso },
+      ] as any);
+      renderScreen();
+      await screen.findByText('Pan');
+      expect(screen.getAllByText('Hoy')).toHaveLength(1);
+      expect(screen.getByText('Leche')).toBeTruthy();
+    });
   });
 
   describe('delete', () => {

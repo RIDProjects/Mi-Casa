@@ -145,6 +145,36 @@ describe('TarjetaFormScreen', () => {
     expect(screen.getByDisplayValue('BBVA')).toBeTruthy();
   });
 
+  it('sends the optional minimum payment, and omits it when left empty', async () => {
+    svc.create.mockResolvedValue({} as any);
+    renderScreen();
+    fillRequired();
+    fireEvent.changeText(screen.getByLabelText('Pago mínimo (opcional)'), '3890');
+    fireEvent.press(screen.getByText('Registrar tarjeta'));
+    await waitFor(() => expect(svc.create).toHaveBeenCalled());
+    expect(svc.create.mock.calls[0][0]).toMatchObject({ pagoMinimo: 3890 });
+  });
+
+  it('rejects a negative or non-numeric minimum payment', () => {
+    renderScreen();
+    fillRequired();
+    fireEvent.changeText(screen.getByLabelText('Pago mínimo (opcional)'), '-5');
+    fireEvent.press(screen.getByText('Registrar tarjeta'));
+    expect(screen.getByText('Ingresa un pago mínimo válido (cero o más).')).toBeTruthy();
+    expect(svc.create).not.toHaveBeenCalled();
+  });
+
+  it('prefills the minimum payment of an existing card and clears it with null when emptied', async () => {
+    mockParams = { card: { ...existing, pagoMinimo: 3890 } };
+    svc.update.mockResolvedValue({} as any);
+    renderScreen();
+    expect(screen.getByDisplayValue('3890')).toBeTruthy();
+    fireEvent.changeText(screen.getByLabelText('Pago mínimo (opcional)'), '');
+    fireEvent.press(screen.getByText('Guardar cambios'));
+    await waitFor(() => expect(svc.update).toHaveBeenCalled());
+    expect(svc.update.mock.calls[0][1]).toMatchObject({ pagoMinimo: null });
+  });
+
   it('prefills and updates an existing card', async () => {
     mockParams = { card: existing };
     svc.update.mockResolvedValue({} as any);

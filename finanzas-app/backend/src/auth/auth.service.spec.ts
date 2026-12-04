@@ -11,6 +11,7 @@ import { HouseCurrency } from '../database/entities/house-currency.entity';
 import { HouseInvitation } from '../database/entities/house-invitation.entity';
 import { NotificationsService } from '../notifications/notifications.service';
 import { RegisterDto } from './dto/register.dto';
+import { ALL_MODULES, modulesForCountry } from '../common/editions';
 import { LoginDto } from './dto/login.dto';
 
 describe('AuthService', () => {
@@ -217,6 +218,22 @@ describe('AuthService', () => {
       );
     });
 
+    it('includes country and modules in the login user (CU => reduced, none => all)', async () => {
+      const hashedPassword = await bcrypt.hash(loginDto.password, 12);
+      const base = { id: 'u', email: loginDto.email, password: hashedPassword, isActive: true, roles: [{ name: 'user' }], houses: [] };
+      userRepo.findOne.mockResolvedValueOnce({ ...base, country: 'CU' } as unknown as User);
+      const cu = await service.login(loginDto);
+      expect(cu.user.country).toBe('CU');
+      expect(cu.user.modules).toEqual(modulesForCountry('CU'));
+      expect(cu.user.modules).not.toContain('tarjetas');
+      expect(cu.user).not.toHaveProperty('password');
+
+      userRepo.findOne.mockResolvedValueOnce({ ...base } as unknown as User);
+      const none = await service.login(loginDto);
+      expect(none.user.country).toBeNull();
+      expect(none.user.modules).toEqual(ALL_MODULES);
+    });
+
     it('signs a longer-lived token for admin users', async () => {
       const hashedPassword = await bcrypt.hash(loginDto.password, 12);
       userRepo.findOne.mockResolvedValue({
@@ -259,6 +276,42 @@ describe('AuthService', () => {
       expect(json).not.toContain('resetToken');
       expect(json).not.toContain('"password"');
       expect(profile).toMatchObject({ id: 'user-1', email: 'juan@example.com', house: { id: 'house-1' } });
+    });
+  });
+
+  describe('getProfile country/modules', () => {
+    const mk = (country?: string | null) =>
+      ({ id: 'u', email: 'a@b.c', roles: [{ name: 'user' }], houses: [], country, password: 'h' }) as unknown as User;
+
+    it('CU user gets the reduced modules', async () => {
+      userRepo.findOne.mockResolvedValue(mk('CU'));
+      const p: any = await service.getProfile('u');
+      expect(p.country).toBe('CU');
+      expect(p.modules).toEqual(modulesForCountry('CU'));
+      expect(p).not.toHaveProperty('password');
+    });
+
+    it('user with no country still gets ALL modules (previous behavior)', async () => {
+      userRepo.findOne.mockResolvedValue(mk(null));
+      const p: any = await service.getProfile('u');
+      expect(p.country).toBeNull();
+      expect(p.modules).toEqual(ALL_MODULES);
+    });
+
+    it('admin payload also carries country/modules', async () => {
+      userRepo.findOne.mockResolvedValue({ ...mk('US'), roles: [{ name: 'admin' }] } as unknown as User);
+      const p: any = await service.getProfile('u');
+      expect(p.country).toBe('US');
+      expect(p.modules).toEqual(ALL_MODULES);
+    });
+  });
+
+  describe('updateProfile', () => {
+    it('saves the country and returns the refreshed profile', async () => {
+      userRepo.findOne.mockResolvedValue({ id: 'u', email: 'a@b.c', roles: [], houses: [], country: 'CU' } as unknown as User);
+      const p: any = await service.updateProfile('u', { country: 'CU' });
+      expect(userRepo.update).toHaveBeenCalledWith('u', { country: 'CU' });
+      expect(p.modules).toEqual(modulesForCountry('CU'));
     });
   });
 

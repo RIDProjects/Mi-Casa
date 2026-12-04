@@ -82,7 +82,9 @@ export class HouseholdExpensesService {
       total: Math.round((totalCompras + totalSalidas) * 100) / 100,
       unconvertedItems,
       monedaLocal: localCurrency?.currencyCode ?? 'CUP',
-      monedas: houseCurrencies.map(c => ({ code: c.currencyCode, symbol: c.symbol })),
+      // `tasa`: rate to the local currency (1 for the local one, null when unknown), so a client can
+      // compare an expense in another currency with a budget in the local currency.
+      monedas: houseCurrencies.map(c => ({ code: c.currencyCode, symbol: c.symbol, tasa: rates[c.currencyCode] ?? null })),
     };
   }
 
@@ -97,12 +99,13 @@ export class HouseholdExpensesService {
     const expense = this.repo.create({
       date:          dto.fecha,
       description:   dto.descripcion,
-      category:      dto.categoria,
+      category:      dto.categoria ?? HouseholdCategory.SALIDAS,
       amount:        monto,
       currencyCode:  moneda,
       exchangeRate:  rate,
       amountLocal:   Math.round(monto * rate * 100) / 100,
       place:         dto.lugar,
+      notes:         dto.notas,
       month:         dto.mes,
       house:         { id: houseId } as any,
     });
@@ -140,6 +143,7 @@ export class HouseholdExpensesService {
       description: dto.descripcion  ?? expense.description,
       category:    dto.categoria    ?? expense.category,
       place:       dto.lugar        ?? expense.place,
+      notes:       dto.notas        ?? expense.notes,
       month:       dto.mes          ?? expense.month,
     });
     const saved = await this.repo.save(expense);
@@ -223,6 +227,8 @@ export class HouseholdExpensesService {
       fecha:       e.date,
       descripcion: e.description,
       categoria:   e.category,
+      // Original category of an expense moved to Salidas by the cleanup (null otherwise).
+      categoriaOriginal: e.legacyCategory ?? null,
       monto:       e.amount,
       moneda:      e.currencyCode,
       montoLocal:  e.amountLocal,
@@ -230,6 +236,7 @@ export class HouseholdExpensesService {
       // @deprecated kept for legacy mobile builds — equals montoLocal now.
       montoCUP:    e.amountLocal,
       lugar:       e.place,
+      notas:       e.notes ?? null,
       mes:         e.month,
       createdAt:   e.createdAt,
     };

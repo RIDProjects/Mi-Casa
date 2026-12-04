@@ -32,6 +32,12 @@ export const debtsService = {
     return res.data;
   },
 
+  /** Registers an abono: lowers what is owed and keeps the history. */
+  addPayment: async (id: string, amount: number): Promise<{ debt: Debt }> => {
+    const res = await apiClient.post<{ debt: Debt }>(`/debts/${id}/payments`, { amount });
+    return res.data;
+  },
+
   delete: async (id: string): Promise<void> => {
     await apiClient.delete(`/debts/${id}`);
   },

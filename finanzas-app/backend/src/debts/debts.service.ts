@@ -1,7 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { Debt, DebtType } from '../database/entities/debt.entity';
+import { DebtPayment } from '../database/entities/debt-payment.entity';
 import { computeDebtOffset, DebtOffset, OffsetPriority } from './debt-offset';
 
 export interface DebtSnapshot {
@@ -149,11 +150,78 @@ interface UpdateDebtDto {
 
 @Injectable()
 export class DebtsService {
-  constructor(@InjectRepository(Debt) private debtRepo: Repository<Debt>) {}
+  constructor(
+    @InjectRepository(Debt) private debtRepo: Repository<Debt>,
+    // Optional so lightweight constructions (tests) keep working.
+    @Optional() @InjectRepository(DebtPayment) private paymentRepo?: Repository<DebtPayment>,
+  ) {}
 
+  /**
+   * The house's debts, each with what has been paid in abonos (`paidAmount`) and the share paid of
+   * the original total (`progress`, 0-100). `amount` stays the balance still owed.
+   */
   async findAll(houseId?: string) {
     if (!houseId) return [];
-    return this.debtRepo.find({ where: { house: { id: houseId } }, order: { createdAt: 'DESC' } });
+    const debts = await this.debtRepo.find({ where: { house: { id: houseId } }, order: { createdAt: 'DESC' } });
+    if (debts.length === 0) return [];
+    const paidByDebt = new Map<string, number>();
+    if (this.paymentRepo) {
+      const payments = await this.paymentRepo.find({ where: { debt: { id: In(debts.map((d) => d.id)) } }, relations: ['debt'] });
+      for (const p of payments) paidByDebt.set(p.debt.id, (paidByDebt.get(p.debt.id) ?? 0) + Number(p.amount));
+    }
+    return debts.map((d) => {
+      const paid = Math.round((paidByDebt.get(d.id) ?? 0) * 100) / 100;
+      const original = Number(d.amount) + paid;
+      const progress = d.isPaid ? 100 : original > 0 ? Math.round((paid / original) * 1000) / 10 : 0;
+      return { ...d, paidAmount: paid, progress };
+    });
+  }
+
+  /** Registers an abono: lowers the balance and keeps the history; the debt is paid when nothing is left. */
+  async addPayment(debtId: string, houseId: string, dto: { amount: number; note?: string }) {
+    const amount = Math.round(Number(dto.amount) * 100) / 100;
+    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('El abono debe ser mayor a cero');
+    return this.debtRepo.manager.transaction(async (m) => {
+      const debt = await m.findOne(Debt, { where: { id: debtId, house: { id: houseId } } });
+      if (!debt) throw new NotFoundException('Deuda no encontrada');
+      if (debt.isPaid) throw new BadRequestException('La deuda ya está pagada');
+      const balance = Number(debt.amount);
+      if (amount > balance) throw new BadRequestException('El abono no puede ser mayor que lo que se debe');
+      const payment = await m.save(DebtPayment, m.create(DebtPayment, { debt, amount, note: dto.note?.trim() || null }));
+      debt.amount = Math.round((balance - amount) * 100) / 100;
+      if (debt.amount === 0) {
+        debt.isPaid = true;
+        debt.paidAt = new Date();
+      }
+      await m.save(Debt, debt);
+      return { debt, payment };
+    });
+  }
+
+  /** Undoes an abono: gives the amount back and reopens a debt that this abono had paid off. */
+  async removePayment(debtId: string, paymentId: string, houseId: string) {
+    return this.debtRepo.manager.transaction(async (m) => {
+      const payment = await m.findOne(DebtPayment, {
+        where: { id: paymentId, debt: { id: debtId, house: { id: houseId } } },
+        relations: ['debt'],
+      });
+      if (!payment) throw new NotFoundException('Abono no encontrado');
+      const debt = payment.debt;
+      debt.amount = Math.round((Number(debt.amount) + Number(payment.amount)) * 100) / 100;
+      if (debt.isPaid) {
+        debt.isPaid = false;
+        debt.paidAt = null;
+      }
+      await m.save(Debt, debt);
+      await m.remove(DebtPayment, payment);
+      return { debt };
+    });
+  }
+
+  async listPayments(debtId: string, houseId: string) {
+    await this.findOne(debtId, houseId);
+    if (!this.paymentRepo) return [];
+    return this.paymentRepo.find({ where: { debt: { id: debtId } }, order: { createdAt: 'DESC' } });
   }
 
   async findOne(id: string, houseId: string) {

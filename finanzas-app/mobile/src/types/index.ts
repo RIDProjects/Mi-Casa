@@ -13,6 +13,10 @@ export interface User {
   email: string;
   name: string;
   roles?: UserRole[];
+  /** ISO-2 residence country; explicit null = not answered yet. */
+  country?: string | null;
+  /** Enabled module keys for the user's edition; absent on old backends (show everything). */
+  modules?: string[];
 }
 
 export interface AuthResponse {
@@ -41,6 +45,10 @@ export interface Debt {
   /** Rows created before the field existed arrive without it (treated as media). */
   priority?: DebtPriority;
   isPaid: boolean;
+  /** Sum of the abonos (partial payments); `amount` is what is still owed. */
+  paidAmount?: number;
+  /** Share already paid of the original total, 0-100. */
+  progress?: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -173,6 +181,8 @@ export interface HouseholdExpense {
   /** @deprecated Equal to montoLocal. Kept for app builds predating multi-currency support. */
   montoCUP: number;
   lugar: string | null;
+  /** Optional free-text note. Absent on older backends. */
+  notas?: string | null;
   mes: string;
   createdAt: string;
 }
@@ -186,6 +196,7 @@ export interface CreateHouseholdExpenseDto {
   /** @deprecated Send `monto`/`moneda` instead. Treated as moneda='CUP' by the backend. */
   montoCUP?: number;
   lugar?: string;
+  notas?: string;
   mes: string;
 }
 
@@ -250,7 +261,8 @@ export interface HouseholdExpensesMonth {
    * backend builds predating this change. */
   monedaLocal?: string;
   /** Currencies available for this house's currency picker. */
-  monedas?: { code: string; symbol: string }[];
+  /** `tasa`: rate to the local currency (1 for the local one, null when unknown). */
+  monedas?: { code: string; symbol: string; tasa?: number | null }[];
 }
 
 // ─── Purchases (Lista de la Compra) ────────────────────────────────────────────
@@ -311,6 +323,17 @@ export interface CreatePurchaseItemDto {
   currency?: string;
   lugar?: string;
   status?: PurchaseStatus;
+}
+
+// ─── Budget spending ─────────────────────────────────────────────────────────
+
+/** Real spend of a month per budget category (GET /summary/budget-spending), in the house local currency. */
+export interface BudgetSpending {
+  month: string;
+  categories: { categoryId: string; name: string; spent: number }[];
+  /** Spend whose category matches no budget category. */
+  unassigned: number;
+  total: number;
 }
 
 // ─── Aggregations ────────────────────────────────────────────────────────────
@@ -509,6 +532,8 @@ export interface CreditCard {
   fechaCorte: string | null;
   fechaPago: string | null;
   tipoPago: CardPaymentType;
+  /** Optional minimum payment typed by the user; null when not set. */
+  pagoMinimo?: number | null;
   createdAt: string;
   updatedAt: string;
   utilizationPercent: number;
@@ -528,6 +553,8 @@ export interface CreditCardPayload {
   fechaCorte?: string;
   fechaPago?: string;
   tipoPago?: CardPaymentType;
+  /** null clears a previously saved minimum payment. */
+  pagoMinimo?: number | null;
 }
 
 // ─── Cuotas ──────────────────────────────────────────────────────────────────

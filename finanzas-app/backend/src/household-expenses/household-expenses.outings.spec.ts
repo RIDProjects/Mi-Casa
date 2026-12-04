@@ -9,7 +9,7 @@ describe('HouseholdExpensesService outings budget', () => {
     currencyCode: 'CUP', exchangeRate: 1, amountLocal: 0, place: null, month: MONTH, createdAt: new Date(), ...over,
   });
 
-  function build(opts: { rows?: any[]; budget?: number | null } = {}) {
+  function build(opts: { rows?: any[]; budget?: number | null; currencies?: any[]; rates?: Record<string, number | null> } = {}) {
     const rows = opts.rows ?? [];
     const repo: any = {
       create: jest.fn((d) => d),
@@ -24,8 +24,8 @@ describe('HouseholdExpensesService outings budget', () => {
     const listRepo: any = { findOne: jest.fn().mockResolvedValue(null) };
     const currencies: any = {
       resolveRateToLocal: jest.fn().mockResolvedValue({ localCode: 'CUP', rate: 1 }),
-      findByHouse: jest.fn().mockResolvedValue([{ currencyCode: 'CUP', isLocal: true, symbol: '$' }]),
-      getRates: jest.fn().mockResolvedValue({ CUP: 1 }),
+      findByHouse: jest.fn().mockResolvedValue(opts.currencies ?? [{ currencyCode: 'CUP', isLocal: true, symbol: '$' }]),
+      getRates: jest.fn().mockResolvedValue(opts.rates ?? { CUP: 1 }),
     };
     const budget: any = {
       getOutingsBudget: jest.fn().mockResolvedValue(opts.budget === undefined ? 100 : opts.budget),
@@ -34,8 +34,44 @@ describe('HouseholdExpensesService outings budget', () => {
     return { service, repo, budget };
   }
 
+  it('stores the note of an outing, returns it, and keeps it when an update omits it', async () => {
+    const { service, repo } = build();
+    await service.create({ fecha: '2026-11-05', descripcion: 'Cena', monto: 10, moneda: 'CUP', mes: MONTH, notas: 'cumple de Ana' }, HOUSE);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ notes: 'cumple de Ana' }));
+
+    const existing: any = exp({ id: 'e1', notes: 'cumple de Ana', amount: 10, amountLocal: 10 });
+    repo.findOne.mockResolvedValue(existing);
+    const kept: any = await service.update('e1', HOUSE, { descripcion: 'Cena 2' });
+    expect(kept.notas).toBe('cumple de Ana');
+    const changed: any = await service.update('e1', HOUSE, { notas: 'otra' });
+    expect(changed.notas).toBe('otra');
+  });
+
+  it('saves a manual expense without a category as Salidas', async () => {
+    const { service, repo } = build();
+    await service.create({ fecha: '2026-11-05', descripcion: 'Cena', monto: 10, moneda: 'CUP', mes: MONTH }, HOUSE);
+    expect(repo.create).toHaveBeenCalledWith(expect.objectContaining({ category: 'Salidas' }));
+  });
+
   const create = (s: HouseholdExpensesService, categoria: string, monto: number) =>
     s.create({ fecha: '2026-11-05', descripcion: 'Cena', categoria, monto, moneda: 'CUP', mes: MONTH }, HOUSE);
+
+  it('sends each currency with its rate to the local currency, so clients can compare an outing in USD with the budget', async () => {
+    const { service } = build({
+      currencies: [
+        { currencyCode: 'CUP', isLocal: true, symbol: '$' },
+        { currencyCode: 'USD', isLocal: false, symbol: 'US$' },
+        { currencyCode: 'EUR', isLocal: false, symbol: '€' },
+      ],
+      rates: { CUP: 1, USD: 985, EUR: null },
+    });
+    const data: any = await service.getMonthData(HOUSE, MONTH);
+    expect(data.monedas).toEqual([
+      { code: 'CUP', symbol: '$', tasa: 1 },
+      { code: 'USD', symbol: 'US$', tasa: 985 },
+      { code: 'EUR', symbol: '€', tasa: null },
+    ]);
+  });
 
   it('splits the month into outings (category Salidas) and other expenses, with the budget on the outings', async () => {
     const { service } = build({

@@ -25,6 +25,8 @@ export class CreditCard {
   @Column({ nullable: true }) cutDate: string | null;
   @Column({ nullable: true }) paymentDate: string | null;
   @Column({ type: 'enum', enum: CardPaymentType, default: CardPaymentType.FULL }) paymentType: CardPaymentType;
+  /** Optional minimum payment of the statement, typed by the user (banks calculate it differently). */
+  @Column('decimal', { precision: 12, scale: 2, nullable: true }) minimumPayment: number | null;
   @Index() @ManyToOne(() => House, { nullable: true }) @JoinColumn({ name: 'house_id' }) house: House;
   @CreateDateColumn() createdAt: Date;
   @UpdateDateColumn() updatedAt: Date;

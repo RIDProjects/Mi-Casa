@@ -1,0 +1,82 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Mi Casa Pro — Mobile design board</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--surface:#f9f9ff;--panel:#fff;--low:#f0f3ff;--cont:#e7eeff;--high:#dee8ff;--border:#e2e8f0;--on:#111c2d;--onv:#434655;--out:#737686;--primary:#004ac6;--brand:#2563eb;--onbrand:#fff;--ok:#15803d;--warn:#b45309;--danger:#b91c1c;--info:#1d4ed8;--okt:rgba(22,163,74,.12);--warnt:rgba(217,119,6,.12);--dangert:rgba(220,38,38,.10);--infot:rgba(37,99,235,.10);--ring:rgba(37,99,235,.10)}
+body.dark{--surface:#0b1326;--panel:#131b2e;--low:#131b2e;--cont:#171f33;--high:#222a3d;--border:#2d3449;--on:#dae2fd;--onv:#c3c6d7;--out:#8d90a0;--primary:#b4c5ff;--ok:#4ade80;--warn:#fbbf24;--danger:#f87171;--info:#b4c5ff;--okt:rgba(74,222,128,.14);--warnt:rgba(251,191,36,.14);--dangert:rgba(248,113,113,.14);--infot:rgba(180,197,255,.14);--ring:rgba(180,197,255,.10)}
+*{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--on);font:14px/1.5 Inter,system-ui,sans-serif;padding:24px 32px 80px}
+h1{font:700 28px 'Work Sans',system-ui;margin:0}h2{font:700 20px 'Work Sans',system-ui;margin:40px 0 4px}h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--out);margin:20px 0 8px}
+p.s{color:var(--onv);margin:0 0 14px}.top{display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;background:var(--surface);padding:8px 0;z-index:5}
+button.t{border:1px solid var(--border);background:var(--panel);color:var(--on);border-radius:12px;padding:8px 14px;font-weight:600;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
+.sw{background:var(--panel);border:1px solid var(--border);border-radius:12px;overflow:hidden}.sw i{display:block;height:56px;border-bottom:1px solid var(--border)}.sw b{display:block;padding:8px 10px 0;font-size:12px}.sw code{display:block;padding:0 10px 8px;font-size:11px;color:var(--out)}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:16px;padding:16px}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.btn{display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:48px;padding:0 18px;border-radius:12px;font-weight:600;font-size:15px;border:0}
+.btn.p{background:var(--brand);color:var(--onbrand)}.btn.s{background:var(--cont);border:1px solid var(--border);color:var(--on)}.btn.g{background:transparent;color:var(--primary)}.btn.d{background:var(--dangert);border:1px solid var(--danger);color:var(--danger)}.btn.sm{min-height:38px;padding:0 14px;font-size:13px}.btn.dis{opacity:.5}
+.badge{border-radius:999px;padding:3px 10px;font-size:11px;font-weight:600}
+.ok{background:var(--okt);color:var(--ok)}.warn{background:var(--warnt);color:var(--warn)}.danger{background:var(--dangert);color:var(--danger)}.info{background:var(--infot);color:var(--info)}.neutral{background:var(--cont);color:var(--onv)}
+.inp{background:var(--cont);border:1px solid var(--border);border-radius:12px;padding:12px;min-width:220px;color:var(--out)}label.l{display:block;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--onv);margin-bottom:4px}
+.bar{height:8px;border-radius:999px;background:var(--ring);width:220px;overflow:hidden}.bar u{display:block;height:100%;background:var(--ok);text-decoration:none}
+.ringw{width:72px;height:72px;border-radius:50%;background:conic-gradient(var(--brand) 68%,var(--ring) 0);display:grid;place-items:center}.ringw span{width:54px;height:54px;border-radius:50%;background:var(--panel);display:grid;place-items:center;font-weight:700}
+.phone{width:240px;height:440px;border:1px solid var(--border);border-radius:28px;background:var(--surface);position:relative;overflow:hidden;padding:14px 12px}.phone .tabs{position:absolute;bottom:0;left:0;right:0;height:56px;background:var(--panel);border-top:1px solid var(--border);display:flex;justify-content:space-around;align-items:center;font-size:10px;font-weight:600;color:var(--out)}.phone .tabs .a{color:var(--brand)}
+.sk{height:14px;border-radius:8px;background:var(--high);margin:6px 0}
+.map{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}.map .card b{display:block;margin-bottom:6px}.map li{margin:2px 0;color:var(--onv)}.map ul{margin:0;padding-left:18px}
+.tag{font-size:10px;color:var(--out);font-family:ui-monospace,monospace}
+</style></head><body>
+<div class="top"><div><h1>Mi Casa Pro · Mobile</h1><span class="tag">fuente: mobile/src/theme/tokens.ts · colors.ts · components/ui · navigation</span></div><button class="t" onclick="document.body.classList.toggle('dark')">Claro / Oscuro</button></div>
+
+<h2>1. Colores (ThemeColors)</h2><p class="s">Alterna claro/oscuro arriba. Los valores se leen de <code>tokens.ts</code>.</p>
+<h3>Superficies</h3><div class="grid">
+<div class="sw"><i style="background:var(--surface)"></i><b>surface</b><code>fondo de pantalla</code></div>
+<div class="sw"><i style="background:var(--panel)"></i><b>panel</b><code>tarjetas</code></div>
+<div class="sw"><i style="background:var(--low)"></i><b>surfaceLow</b><code>bloques sutiles</code></div>
+<div class="sw"><i style="background:var(--cont)"></i><b>surfaceContainer</b><code>inputs, chips</code></div>
+<div class="sw"><i style="background:var(--high)"></i><b>surfaceHigh</b><code>skeleton, hover</code></div>
+<div class="sw"><i style="background:var(--border)"></i><b>border</b><code>bordes</code></div></div>
+<h3>Texto y marca</h3><div class="grid">
+<div class="sw"><i style="background:var(--on)"></i><b>onSurface</b><code>texto principal</code></div>
+<div class="sw"><i style="background:var(--onv)"></i><b>onSurfaceVariant</b><code>texto secundario</code></div>
+<div class="sw"><i style="background:var(--out)"></i><b>outline</b><code>texto tenue / iconos</code></div>
+<div class="sw"><i style="background:var(--primary)"></i><b>primary</b><code>links, tab activo*</code></div>
+<div class="sw"><i style="background:var(--brand)"></i><b>brand</b><code>#2563eb botones</code></div>
+<div class="sw"><i style="background:var(--onbrand)"></i><b>onBrand</b><code>texto sobre brand</code></div></div>
+<h3>Estados (ink + tint)</h3><div class="grid">
+<div class="sw"><i style="background:var(--okt)"></i><b style="color:var(--ok)">ok</b><code>okInk / okTint</code></div>
+<div class="sw"><i style="background:var(--warnt)"></i><b style="color:var(--warn)">warn</b><code>warnInk / warnTint</code></div>
+<div class="sw"><i style="background:var(--dangert)"></i><b style="color:var(--danger)">danger</b><code>dangerInk / dangerTint</code></div>
+<div class="sw"><i style="background:var(--infot)"></i><b style="color:var(--info)">info</b><code>infoInk / infoTint</code></div></div>
+<h3>Categorías de gasto (colors.ts, legado)</h3><div class="grid">
+<div class="sw"><i style="background:#f59e0b"></i><b>Comida</b><code>#f59e0b</code></div><div class="sw"><i style="background:#3b82f6"></i><b>Transporte</b><code>#3b82f6</code></div><div class="sw"><i style="background:#8b5cf6"></i><b>Hogar</b><code>#8b5cf6</code></div><div class="sw"><i style="background:#ef4444"></i><b>Salud</b><code>#ef4444</code></div><div class="sw"><i style="background:#ec4899"></i><b>Ocio</b><code>#ec4899</code></div><div class="sw"><i style="background:#f97316"></i><b>Salidas</b><code>#f97316</code></div><div class="sw"><i style="background:#06b6d4"></i><b>Shopper</b><code>#06b6d4</code></div><div class="sw"><i style="background:#6b7280"></i><b>Otros</b><code>#6b7280</code></div></div>
+
+<h2>2. Tipografía, radios, espaciado</h2>
+<div class="card"><div style="font:700 28px 'Work Sans',system-ui">Título · WorkSans 700</div><div style="font:600 17px 'Work Sans',system-ui">Subtítulo · WorkSans 600</div><div style="font-weight:400">Cuerpo · Inter 400 — Gasté $12.500 en el súper</div><div style="font-weight:500">Inter 500</div><div style="font-weight:600">Inter 600</div><div style="font-weight:700">Inter 700</div><div style="font-weight:800">Inter 800</div></div>
+<h3>Radios</h3><div class="row"><div class="card" style="border-radius:8px">sm 8</div><div class="card" style="border-radius:12px">md 12</div><div class="card" style="border-radius:16px">lg 16</div><div class="card" style="border-radius:20px">xl 20</div><div class="card" style="border-radius:999px">pill</div></div>
+<h3>Espaciado</h3><div class="row"><span class="tag">xs 4 · sm 8 · md 12 · lg 16 · xl 20 · xxl 24</span></div>
+
+<h2>3. Componentes (components/ui)</h2>
+<h3>Button</h3><div class="row"><span class="btn p">Primary</span><span class="btn s">Secondary</span><span class="btn g">Ghost</span><span class="btn d">Danger</span><span class="btn p sm">Small</span><span class="btn p dis">Disabled</span></div>
+<h3>Badge</h3><div class="row"><span class="badge ok">Al día</span><span class="badge warn">Por vencer</span><span class="badge danger">Excedido</span><span class="badge info">Info</span><span class="badge neutral">Neutral</span></div>
+<h3>TextField</h3><div class="row"><div><label class="l">Monto</label><div class="inp">0,00</div></div><div><label class="l">Con error</label><div class="inp" style="border-color:var(--danger)">—</div></div></div>
+<h3>ProgressBar / ProgressRing / StatCard / Card</h3><div class="row"><div class="bar"><u style="width:62%"></u></div><div class="ringw"><span>68%</span></div>
+<div class="card" style="min-width:180px"><div class="tag">SALDO DEL MES</div><div style="font:700 24px 'Work Sans'">$ 482.300</div><span class="badge ok">+8%</span></div></div>
+<h3>Skeleton · EmptyState · ErrorState</h3><div class="row"><div class="card" style="width:200px"><div class="sk" style="width:60%"></div><div class="sk"></div><div class="sk" style="width:80%"></div></div>
+<div class="card" style="width:220px;text-align:center"><div style="font-size:28px">🗒️</div><b>Sin movimientos</b><div style="color:var(--onv);font-size:12px">Agrega tu primer gasto</div></div>
+<div class="card" style="width:220px;text-align:center;border-color:var(--danger)"><div style="font-size:28px">⚠️</div><b style="color:var(--danger)">No se pudo cargar</b><div style="margin-top:8px"><span class="btn s sm">Reintentar</span></div></div></div>
+
+<h2>4. Navegación y pantallas</h2><p class="s">Barra inferior: panel + borde superior, activo = brand, inactivo = outline, etiquetas 10px Inter semibold.</p>
+<div class="row" style="align-items:flex-start">
+<div class="phone"><b style="font:700 18px 'Work Sans'">Inicio</b><div class="card" style="margin-top:10px"><div class="tag">PATRIMONIO</div><b style="font:700 22px 'Work Sans'">$ 2.140.000</b></div><div class="card" style="margin-top:10px"><div class="bar" style="width:100%"><u style="width:55%"></u></div></div>
+<div class="tabs"><span class="a">● Inicio</span><span>Gastos</span><span>Mov.</span><span>Deudas</span><span>Más</span></div></div>
+<div class="map" style="flex:1;min-width:300px">
+<div class="card"><b>Auth</b><ul><li>LoginScreen</li><li>PrivacyPolicyScreen</li></ul></div>
+<div class="card"><b>Inicio (tab)</b><ul><li>DashboardScreen</li><li>Notificaciones</li><li>Vencimientos</li></ul></div>
+<div class="card"><b>Gastos (tab)</b><ul><li>ShoppingList</li><li>ExpenseRegistry</li><li>AddHouseholdExpense</li></ul></div>
+<div class="card"><b>Movimientos (tab)</b><ul><li>MovimientosScreen</li><li>MovimientoForm</li></ul></div>
+<div class="card"><b>Deudas (tab)</b><ul><li>DebtsSummary</li><li>AddDebt</li><li>DebtCard / DebtHealthCard</li></ul></div>
+<div class="card"><b>Más (tab)</b><ul><li>MasScreen · Perfil · Metas / GoalForm</li><li>Tarjetas / TarjetaForm</li><li>Cuotas / CuotaForm</li><li>FondoEmergencia · Patrimonio</li></ul></div>
+<div class="card"><b>Presupuesto (stack)</b><ul><li>BudgetScreen</li><li>CategoryDetail · IncomeSources</li><li>Modales: CategoryName, ExpenseForm, IncomeForm, PlanParams, FormModal</li><li>ChipSelector · CurrencyChips</li></ul></div>
+<div class="card"><b>Otros</b><ul><li>DeleteAccountModal</li><li>ErrorBoundary</li><li>LedgerBackground · Logo · Reveal · ActionBar · PageHeader · Screen</li></ul></div></div></div>
+
+<h2>5. Deuda de diseño detectada</h2>
+<div class="card"><ul style="margin:0;padding-left:18px"><li><code>colors.ts</code> (paleta oscura antigua) sigue importada en <b>41</b> archivos; <code>useTheme</code> en 53. Conviven dos sistemas.</li><li>Colores de categoría y verde/rojo/azul planos no tienen versión clara/oscura.</li><li>Fuentes: la app móvil no usa JetBrains Mono (labels) que sí está en el sistema web.</li></ul></div>
+</body></html>
