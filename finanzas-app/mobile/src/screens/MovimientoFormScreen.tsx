@@ -176,16 +176,18 @@ export default function MovimientoFormScreen() {
   const isPending = saveMut.isPending;
 
   // Non-blocking warning: a new expense that would push its budget category past what is budgeted.
-  // Only when the amount is in the local currency (the budget is) and the spend data loaded.
+  // The budget is in the local currency, so an amount in another currency is converted with the
+  // house rate (automatic, elToque); with no known rate there is nothing to compare.
   const fmt = useMoney();
   const { data: budget } = useBudgetQuery();
   const { data: spending } = useBudgetSpending();
   const typedAmount = toNumber(monto);
+  const rate =
+    effectiveMoneda === monedaLocal ? 1 : (monthData?.monedas ?? []).find((m) => m.code === effectiveMoneda)?.tasa ?? null;
+  const typedLocal = rate ? typedAmount * rate : 0;
   const room =
-    isExpense && !isEditing && effectiveMoneda === monedaLocal && typedAmount > 0
-      ? categoryBudgetRoom(budget, spending, categoria)
-      : null;
-  const over = room ? room.spent + typedAmount - room.budgeted : 0;
+    isExpense && !isEditing && typedLocal > 0 ? categoryBudgetRoom(budget, spending, categoria) : null;
+  const over = room ? room.spent + typedLocal - room.budgeted : 0;
   const alreadyOver = room && room.spent > room.budgeted ? room.spent - room.budgeted : 0;
 
   const handleSubmit = () => {

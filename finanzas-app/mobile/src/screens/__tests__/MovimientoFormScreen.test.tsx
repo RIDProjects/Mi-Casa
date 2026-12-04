@@ -256,6 +256,27 @@ describe('MovimientoFormScreen', () => {
       expect(await screen.findByText(/ya está superado por .*30.*exceso sería de .*50/)).toBeTruthy();
     });
 
+    it('converts an expense in another currency with the house rate before comparing', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(80) as any);
+      householdSvc.getMonth.mockResolvedValue({ monedaLocal: 'CUP', monedas: [{ code: 'CUP', symbol: '$', tasa: 1 }, { code: 'USD', symbol: 'US$', tasa: 10 }] } as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      fireEvent.press(await screen.findByText('USD'));
+      typeAmount('5');
+      expect(await screen.findByText(/Con este gasto superarías el presupuesto de Transporte por .*30/)).toBeTruthy();
+    });
+
+    it('shows no banner for a foreign currency without a known rate', async () => {
+      summarySvc.getBudgetSpending.mockResolvedValue(spending(80) as any);
+      householdSvc.getMonth.mockResolvedValue({ monedaLocal: 'CUP', monedas: [{ code: 'CUP', symbol: '$', tasa: 1 }, { code: 'USD', symbol: 'US$', tasa: null }] } as any);
+      renderScreen();
+      fireEvent.press(screen.getByText('Transporte'));
+      fireEvent.press(await screen.findByText('USD'));
+      typeAmount('500');
+      await waitFor(() => expect(summarySvc.getBudgetSpending).toHaveBeenCalled());
+      expect(screen.queryByText(/superarías|ya está superado/)).toBeNull();
+    });
+
     it('shows no banner while the expense still fits', async () => {
       summarySvc.getBudgetSpending.mockResolvedValue(spending(10) as any);
       renderScreen();
