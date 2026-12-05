@@ -1,6 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '../../context/AuthContext';
+import { createOrQueue } from '../../offline/createOrQueue';
+import { useConnectivity } from '../../offline/connectivity';
+import { newId } from '../../offline/uuid';
+import { formatMoney } from '../../utils/currency';
 import { budgetService, IncomePayload } from '../../services/budget.service';
 import { BudgetIncomeSource } from '../../types';
 import { TextField } from '../../components/ui';
@@ -20,6 +25,10 @@ interface Props {
 
 export default function IncomeFormModal({ visible, budgetId, income, localCurrency, onClose, onDelete }: Props) {
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const { online } = useConnectivity();
+  // One id per opened form: saving again after a lost answer must not create a second line.
+  const clientId = useRef(newId());
   const isEditing = !!income;
   const [name, setName] = useState('');
   const [type, setType] = useState('salary');
@@ -35,14 +44,27 @@ export default function IncomeFormModal({ visible, budgetId, income, localCurren
       setAmount(income ? String(income.amount) : '');
       setCurrency(income?.currencyCode ?? localCurrency ?? '');
       setErrors({});
+      clientId.current = newId();
     }
   }, [visible, income, localCurrency]);
 
   const mutation = useMutation({
-    mutationFn: (payload: IncomePayload) =>
-      isEditing ? budgetService.updateIncome(income!.id, payload) : budgetService.addIncome(budgetId, payload),
-    onSuccess: () => {
-      invalidateBudget(qc);
+    mutationFn: async (payload: IncomePayload) => {
+      if (isEditing) return { queued: false as const, data: await budgetService.updateIncome(income!.id, payload) };
+      const body = { ...payload, id: clientId.current };
+      return createOrQueue({
+        kind: 'budget-income',
+        url: `/budget/${budgetId}/income`,
+        userId: user?.id,
+        body,
+        label: payload.name,
+        detail: formatMoney(payload.amount, payload.currencyCode || localCurrency || undefined),
+        send: () => budgetService.addIncome(budgetId, body),
+      });
+    },
+    onSuccess: (result) => {
+      if (result.queued) Alert.alert('Guardado en el teléfono', 'Se enviará cuando haya conexión.');
+      else invalidateBudget(qc);
       onClose();
     },
     onError: (err: any) => Alert.alert('Error', errorMessage(err)),
@@ -69,7 +91,7 @@ export default function IncomeFormModal({ visible, budgetId, income, localCurren
     <FormModal
       visible={visible}
       title={isEditing ? 'Editar ingreso' : 'Nuevo ingreso'}
-      submitLabel="Guardar"
+      submitLabel={isEditing || online ? 'Guardar' : 'Guardar en el teléfono'}
       submitting={busy}
       onSubmit={submit}
       onClose={onClose}

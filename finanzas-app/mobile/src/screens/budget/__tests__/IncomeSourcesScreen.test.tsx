@@ -21,6 +21,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 const api = apiClient as jest.Mocked<typeof apiClient>;
+jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 
 const budget = (incomeSources: any[]) => ({
   id: 'b1',
@@ -109,7 +110,7 @@ describe('IncomeSourcesScreen', () => {
     fireEvent.press(screen.getByText('Alquiler'));
     fireEvent.press(screen.getByText('Guardar'));
     await waitFor(() =>
-      expect(api.post).toHaveBeenCalledWith('/budget/b1/income', { name: 'Alquiler cuarto', type: 'rental', amount: 250.5 }),
+      expect(api.post).toHaveBeenCalledWith('/budget/b1/income', { id: expect.any(String), name: 'Alquiler cuarto', type: 'rental', amount: 250.5 }),
     );
     await waitFor(expectInvalidated);
   });

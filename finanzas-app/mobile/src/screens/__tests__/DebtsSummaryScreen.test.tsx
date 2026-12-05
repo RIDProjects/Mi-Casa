@@ -11,6 +11,12 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+import { AxiosError } from 'axios';
+import { enqueue, listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 import DebtsSummaryScreen from '../debts/DebtsSummaryScreen';
 import { debtsService } from '../../services/debts.service';
 
@@ -49,8 +55,10 @@ const renderScreen = () => {
 };
 
 describe('DebtsSummaryScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     svc.getOffset.mockResolvedValue({ owedToMe: 0, items: [], totalCovered: 0, totalPending: 0, remainingPool: 0 });
     healthSvc.getDebtHealth.mockResolvedValue(null);
   });
@@ -82,9 +90,44 @@ describe('DebtsSummaryScreen', () => {
       fireEvent.press(await screen.findByLabelText('Abonar a la deuda de Alba'));
       fireEvent.changeText(screen.getByLabelText('Monto del abono'), '150,5');
       fireEvent.press(screen.getByText('Guardar abono'));
-      await waitFor(() => expect(svc.addPayment).toHaveBeenCalledWith('a', 150.5));
+      await waitFor(() => expect(svc.addPayment).toHaveBeenCalledWith('a', 150.5, expect.stringMatching(UUID_RE)));
       expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['debts'] });
       expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['debt-health'] });
+    });
+
+    it('lists what was saved without a connection as pending', async () => {
+      load(owed());
+      await enqueue({ id: 'p1', userId: 'u1', kind: 'debt-payment', url: '/debts/a/payments', body: { id: 'p1' }, label: 'Abono a Alba' });
+      renderScreen();
+      expect(await screen.findByText('Abono a Alba')).toBeTruthy();
+      expect(screen.getByText('Pendiente')).toBeTruthy();
+    });
+
+    it('without a connection the abono is saved on the phone and queued under its own id', async () => {
+      load(owed());
+      markOffline();
+      renderScreen();
+      fireEvent.press(await screen.findByLabelText('Abonar a la deuda de Alba'));
+      fireEvent.changeText(screen.getByLabelText('Monto del abono'), '150');
+      fireEvent.press(screen.getByText('Guardar abono'));
+      await waitFor(async () => expect(await listOps()).toHaveLength(1));
+      expect(svc.addPayment).not.toHaveBeenCalled();
+      const [op] = await listOps();
+      expect(op).toMatchObject({ kind: 'debt-payment', url: '/debts/a/payments', userId: 'u1' });
+      expect(op.label).toContain('Alba');
+      expect(op.body).toMatchObject({ amount: 150 });
+      expect(String(op.body.id)).toMatch(UUID_RE);
+    });
+
+    it('a lost answer queues the abono under the id it already sent', async () => {
+      load(owed());
+      svc.addPayment.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      renderScreen();
+      fireEvent.press(await screen.findByLabelText('Abonar a la deuda de Alba'));
+      fireEvent.changeText(screen.getByLabelText('Monto del abono'), '150');
+      fireEvent.press(screen.getByText('Guardar abono'));
+      await waitFor(async () => expect(await listOps()).toHaveLength(1));
+      expect((await listOps())[0].id).toBe(svc.addPayment.mock.calls[0][2]);
     });
 
     it('rejects an empty abono or one bigger than what is owed, without calling the service', async () => {

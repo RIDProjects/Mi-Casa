@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -10,6 +10,10 @@ import {
 } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
+import { useAuth } from '../../context/AuthContext';
+import { createOrQueue } from '../../offline/createOrQueue';
+import { useConnectivity } from '../../offline/connectivity';
+import { newId } from '../../offline/uuid';
 import { householdExpensesService } from '../../services/household-expenses.service';
 import {
   HouseholdExpense,
@@ -137,9 +141,15 @@ export default function AddHouseholdExpenseScreen() {
     qc.invalidateQueries({ queryKey: ['household-expenses'] });
   };
 
+  const { user } = useAuth();
+  const { online } = useConnectivity();
+  // One id per form: saving again after a lost answer must not create a second outing.
+  const clientId = useRef(newId()).current;
+
   const createMut = useMutation({
-    mutationFn: () =>
-      householdExpensesService.create({
+    mutationFn: () => {
+      const body = {
+        id: clientId,
         fecha,
         descripcion: descripcion.trim(),
         categoria,
@@ -148,11 +158,26 @@ export default function AddHouseholdExpenseScreen() {
         lugar: lugar.trim() || undefined,
         notas: notas.trim() || undefined,
         mes: fecha.slice(0, 7),
-      }),
-    onSuccess: (saved: HouseholdExpenseSaved) => {
+      };
+      return createOrQueue({
+        kind: 'household-expense',
+        url: '/household-expenses',
+        userId: user?.id,
+        body,
+        label: body.descripcion,
+        detail: `-${formatMoney(body.monto, effectiveMoneda)}${body.lugar ? ` · ${body.lugar}` : ''}`,
+        send: () => householdExpensesService.create(body),
+      });
+    },
+    onSuccess: (result) => {
+      if (result.queued) {
+        Alert.alert('Guardado en el teléfono', 'Se enviará cuando haya conexión.');
+        navigation.goBack();
+        return;
+      }
       invalidate();
       navigation.goBack();
-      notifyBudgetWarning(saved);
+      notifyBudgetWarning(result.data);
     },
     onError: (err: any) => {
       const msg = err?.response?.data?.message || err?.message || 'Error al guardar';
@@ -374,7 +399,7 @@ export default function AddHouseholdExpenseScreen() {
             style={styles.cancel}
           />
           <Button
-            label={isEditing ? 'Guardar cambios' : 'Guardar salida'}
+            label={isEditing ? 'Guardar cambios' : online ? 'Guardar salida' : 'Guardar en el teléfono'}
             icon="checkmark-outline"
             onPress={handleSubmit}
             loading={isPending}

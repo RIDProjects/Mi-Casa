@@ -10,6 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User, LoginDto, AuthResponse } from '../types';
 import apiClient, { registerUnauthorizedHandler } from '../services/apiClient';
+import { clearReadCache } from '../offline/readCache';
 
 interface AuthContextValue {
   user: User | null;
@@ -73,6 +74,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const logout = useCallback(async () => {
     await AsyncStorage.multiRemove(['token', 'user']);
+    await clearReadCache();
     queryClient.clear();
     setToken(null);
     setUser(null);

@@ -3,6 +3,11 @@ import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { purchasesService } from '../../services/purchases.service';
+import { useAuth } from '../../context/AuthContext';
+import { createOrQueue } from '../../offline/createOrQueue';
+import { useConnectivity } from '../../offline/connectivity';
+import { listOps } from '../../offline/outbox';
+import { newId } from '../../offline/uuid';
 import { formatMoney, formatCurrencyTotals } from '../../utils/currency';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
@@ -11,6 +16,8 @@ import { Button, Card, ProgressBar, TextField } from '../../components/ui';
 
 interface DraftLine {
   key: number;
+  /** Real id the server stores the product under; a repeated send never duplicates it. */
+  id: string;
   name: string;
   quantity: number;
   unitPrice: number;
@@ -74,6 +81,8 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const qc = useQueryClient();
+  const { user } = useAuth();
+  const { online } = useConnectivity();
 
   const { data: lists = [] } = useQuery({
     queryKey: ['purchaseLists'],
@@ -116,7 +125,7 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
       return;
     }
     const quantity = parseInt(cantidad, 10) || 1;
-    setLines((prev) => [...prev, { key: Date.now() + prev.length, name, quantity, unitPrice, currency: effectiveMoneda }]);
+    setLines((prev) => [...prev, { key: Date.now() + prev.length, id: newId(), name, quantity, unitPrice, currency: effectiveMoneda }]);
     setProducto('');
     setCantidad('1');
     setPrecio('');
@@ -130,19 +139,54 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
     if (lines.length === 0 || saving) return;
     setSaving(true);
     try {
-      const listId = monthList ? monthList.id : (await purchasesService.createList({ name: monthStr })).id;
+      // The month's list is created like any other record: on the phone when there is no connection, and
+      // sent before the products that belong to it (the queue keeps its order).
+      let listId = monthList?.id;
+      let queued = false;
+      let behindQueuedList = false;
+      if (!listId) {
+        const waiting = (await listOps()).find(
+          (o) => o.kind === 'purchase-list' && o.userId === user?.id && o.body.name === monthStr,
+        );
+        const id = waiting?.id ?? newId();
+        const result = await createOrQueue({
+          kind: 'purchase-list',
+          url: '/purchases/lists',
+          userId: user?.id,
+          body: { id, name: monthStr },
+          label: `Lista de compras ${monthStr}`,
+          forceQueue: !!waiting,
+          send: () => purchasesService.createList({ id, name: monthStr }),
+        });
+        listId = result.queued ? id : result.data?.id ?? id;
+        behindQueuedList = result.queued;
+        if (result.queued) queued = true;
+      }
       for (const line of lines) {
-        await purchasesService.addItem(listId, {
+        const body = {
+          id: line.id,
           name: line.name,
           quantity: line.quantity,
           unitPrice: line.unitPrice,
           currency: line.currency || undefined,
           lugar: lugar.trim() || undefined,
+        };
+        const result = await createOrQueue({
+          kind: 'purchase-item',
+          url: `/purchases/lists/${listId}/items`,
+          userId: user?.id,
+          body,
+          label: line.name,
+          detail: `${line.quantity} × ${formatMoney(line.unitPrice, line.currency || monedaLocal)}`,
+          forceQueue: behindQueuedList,
+          send: () => purchasesService.addItem(listId as string, body),
         });
+        if (result.queued) queued = true;
         setLines((prev) => prev.filter((l) => l.key !== line.key));
       }
       qc.invalidateQueries({ queryKey: ['purchaseLists'] });
       qc.invalidateQueries({ queryKey: ['household-expenses'] });
+      if (queued) Alert.alert('Guardado en el teléfono', 'Se enviará cuando haya conexión.');
       onSaved();
     } catch (err: any) {
       qc.invalidateQueries({ queryKey: ['purchaseLists'] });
@@ -289,7 +333,7 @@ export default function MercadoPurchaseForm({ monthStr, monedaLocal, monedas, on
       </View>
       {lines.length === 0 && <Text style={styles.reason}>Agrega al menos un producto para guardar</Text>}
       <Button
-        label="Guardar compra"
+        label={online ? 'Guardar compra' : 'Guardar en el teléfono'}
         icon="checkmark-outline"
         onPress={save}
         loading={saving}

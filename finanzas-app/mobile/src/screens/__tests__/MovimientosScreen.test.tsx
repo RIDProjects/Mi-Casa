@@ -11,6 +11,8 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
 import MovimientosScreen from '../MovimientosScreen';
 import { transactionsService } from '../../services/transactions.service';
 
@@ -60,11 +62,23 @@ const renderScreen = () => {
 
 describe('MovimientosScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  it('lists the movements saved without a connection as pending, apart from the month totals', async () => {
+    svc.getByMonth.mockResolvedValue([salary] as any);
+    await enqueue({ id: 'p1', userId: 'u1', kind: 'transaction', url: '/transactions', body: { id: 'p1' }, label: 'Taxi pendiente', detail: '-400 CUP' });
+    await enqueue({ id: 'p2', userId: 'other', kind: 'transaction', url: '/transactions', body: { id: 'p2' }, label: 'De otra cuenta' });
+    renderScreen();
+    expect(await screen.findByText('Taxi pendiente')).toBeTruthy();
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+    expect(screen.queryByText('De otra cuenta')).toBeNull();
+    expect(await screen.findByText('Sueldo')).toBeTruthy();
+  });
 
   it('shows the skeleton while loading', () => {
     svc.getByMonth.mockImplementation(() => new Promise(() => {}));

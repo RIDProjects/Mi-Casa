@@ -1,6 +1,8 @@
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import ProfileScreen from '../ProfileScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
+import { Alert } from 'react-native';
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -28,6 +30,40 @@ describe('ProfileScreen', () => {
   beforeEach(() => {
     mockUpdateCountry.mockClear();
     mockUser = { id: 7, name: 'Ana Pérez', email: 'ana@example.com', roles: [{ name: 'user' }] };
+  });
+
+  describe('logging out with records that were not sent yet', () => {
+    const queue = (id: string, userId: string) =>
+      enqueue({ id, userId, kind: 'transaction', url: '/transactions', body: { id }, label: id });
+
+    beforeEach(async () => {
+      await resetOutboxForTests();
+      mockUser = { id: 'u7', name: 'Ana Pérez', email: 'ana@example.com', roles: [{ name: 'user' }] };
+    });
+
+    it('warns how many are waiting and that they stay on the phone for the next login', async () => {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await queue('a', 'u7');
+      await queue('b', 'u7');
+      await queue('c', 'someone-else');
+      renderProfile();
+      await waitFor(() => expect(screen.getByText('Cerrar sesión')).toBeTruthy());
+      fireEvent.press(screen.getByText('Cerrar sesión'));
+      expect(alertSpy).toHaveBeenCalledWith(
+        'Cerrar sesión',
+        expect.stringMatching(/2 registros sin enviar.*vuelvas a entrar/s),
+        expect.any(Array),
+      );
+      alertSpy.mockRestore();
+    });
+
+    it('keeps the plain question when nothing is waiting', async () => {
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      renderProfile();
+      fireEvent.press(screen.getByText('Cerrar sesión'));
+      expect(alertSpy).toHaveBeenCalledWith('Cerrar sesión', '¿Estás seguro que quieres cerrar sesión?', expect.any(Array));
+      alertSpy.mockRestore();
+    });
   });
 
   it('shows the account info and highlights the current theme mode', () => {

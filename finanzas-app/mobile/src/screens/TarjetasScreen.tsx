@@ -12,6 +12,7 @@ import { RootStackParamList } from '../navigation/types';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius } from '../theme/tokens';
 import type { ThemeColors, Tone } from '../theme/tokens';
+import PendingOpsCard, { usePendingCount } from '../components/PendingOpsCard';
 import { ActionBar, Badge, Card, EmptyState, ErrorState, ProgressBar, Reveal, Screen, Skeleton } from '../components/ui';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -179,6 +180,7 @@ function SkeletonBlocks() {
 }
 
 export default function TarjetasScreen() {
+  const hasPending = usePendingCount(['credit-card']) > 0;
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const fmt = useMoney();
@@ -288,7 +290,16 @@ export default function TarjetasScreen() {
             />
           </Reveal>
         )}
-        ListHeaderComponent={ListHeader ?? undefined}
+        ListHeaderComponent={
+          hasPending ? (
+            <View style={{ gap: 10 }}>
+              <PendingOpsCard kinds={['credit-card']} />
+              {ListHeader}
+            </View>
+          ) : (
+            ListHeader ?? undefined
+          )
+        }
         ListEmptyComponent={
           <Card>
             <EmptyState

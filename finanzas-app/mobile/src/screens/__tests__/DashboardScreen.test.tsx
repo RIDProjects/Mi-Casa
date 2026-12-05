@@ -1,5 +1,6 @@
-import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { render, fireEvent, screen, waitFor, act } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
 import DashboardScreen from '../DashboardScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import apiClient from '../../services/apiClient';
@@ -63,8 +64,25 @@ const nested = (income: number, expenses: number, available: number, extra: any 
 });
 
 describe('DashboardScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+  });
+
+  it('tells on the home screen that records are waiting to be sent, and opens Sincronización', async () => {
+    mockGet.mockImplementation(() => new Promise(() => {}));
+    await enqueue({ id: 'p1', userId: 7 as unknown as string, kind: 'transaction', url: '/transactions', body: { id: 'p1' }, label: 'Taxi' });
+    renderDashboard();
+    expect(await screen.findByText('1 registro pendiente de enviar')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Registros pendientes de enviar'));
+    expect(mockNavigate).toHaveBeenCalledWith('Mas', { screen: 'Sincronizacion' });
+  });
+
+  it('shows no pending notice when nothing is waiting', async () => {
+    mockGet.mockImplementation(() => new Promise(() => {}));
+    renderDashboard();
+    await act(async () => {});
+    expect(screen.queryByLabelText('Registros pendientes de enviar')).toBeNull();
   });
 
   it('shows the skeleton while the summary loads', () => {

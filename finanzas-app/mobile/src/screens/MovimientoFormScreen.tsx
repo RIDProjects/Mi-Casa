@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -15,6 +15,11 @@ import { Button, Card, Reveal, Screen, TextField } from '../components/ui';
 import AmountKeypad from '../components/ui/AmountKeypad';
 import { applyAmountKey } from '../utils/amountKeypad';
 import { useMoney } from '../hooks/useMoney';
+import { useAuth } from '../context/AuthContext';
+import { createOrQueue } from '../offline/createOrQueue';
+import { useConnectivity } from '../offline/connectivity';
+import { newId } from '../offline/uuid';
+import { formatMoney } from '../utils/currency';
 import { useBudgetQuery } from './budget/useBudgetQuery';
 import { useBudgetSpending } from './budget/useBudgetSpending';
 import { categoryBudgetRoom } from './budget/shared';
@@ -159,12 +164,32 @@ export default function MovimientoFormScreen() {
 
   const isExpense = tipo === 'gasto';
 
+  const { user } = useAuth();
+  const { online } = useConnectivity();
+  // One id per form: tapping save again after a lost answer must not create a second movement.
+  const clientId = useRef(newId()).current;
+
   const saveMut = useMutation({
-    mutationFn: (data: TransactionPayload) =>
-      isEditing ? transactionsService.update(existing!.id, data) : transactionsService.create(data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['transactions'] });
-      qc.invalidateQueries({ queryKey: ['summary'] });
+    mutationFn: async (data: TransactionPayload) => {
+      if (isEditing) return { queued: false as const, data: await transactionsService.update(existing!.id, data) };
+      const body = { ...data, id: clientId };
+      return createOrQueue({
+        kind: 'transaction',
+        url: '/transactions',
+        userId: user?.id,
+        body,
+        label: data.concepto,
+        detail: `${data.tipo === 'gasto' ? '-' : '+'}${formatMoney(data.monto, effectiveMoneda || undefined)}`,
+        send: () => transactionsService.create(body),
+      });
+    },
+    onSuccess: (result) => {
+      if (result.queued) {
+        Alert.alert('Guardado en el teléfono', 'Se enviará cuando haya conexión.');
+      } else {
+        qc.invalidateQueries({ queryKey: ['transactions'] });
+        qc.invalidateQueries({ queryKey: ['summary'] });
+      }
       navigation.goBack();
     },
     onError: (err: any) => {
@@ -352,7 +377,7 @@ export default function MovimientoFormScreen() {
                 style={styles.cancel}
               />
               <Button
-                label={isEditing ? 'Guardar cambios' : 'Registrar movimiento'}
+                label={isEditing ? 'Guardar cambios' : online ? 'Registrar movimiento' : 'Guardar en el teléfono'}
                 icon="checkmark-outline"
                 onPress={handleSubmit}
                 loading={saveMut.isPending}

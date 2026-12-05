@@ -15,6 +15,7 @@ import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { Card, EmptyState, ErrorState, Reveal, Screen, Skeleton } from '../components/ui';
+import PendingOpsCard from '../components/PendingOpsCard';
 import { METODO_OPTIONS } from './MovimientoFormScreen';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -324,6 +325,8 @@ export default function MovimientosScreen() {
           </View>
         </Card>
       </Reveal>
+
+      <PendingOpsCard kinds={['transaction']} />
 
       <Reveal index={2}>
         <View style={styles.chips} accessibilityRole="tablist">

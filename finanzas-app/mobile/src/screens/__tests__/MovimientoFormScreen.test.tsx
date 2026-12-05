@@ -11,7 +11,13 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+import { AxiosError } from 'axios';
+import { listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
 import MovimientoFormScreen from '../MovimientoFormScreen';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 import { transactionsService } from '../../services/transactions.service';
 import { todayLocalISO } from '../../utils/dates';
 
@@ -71,8 +77,10 @@ const typeAmount = (value: string) => {
 
 describe('MovimientoFormScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     mockParams = undefined;
     budgetSvc.getCurrent.mockRejectedValue(new Error('no budget'));
     summarySvc.get.mockRejectedValue(new Error('x'));
@@ -105,6 +113,7 @@ describe('MovimientoFormScreen', () => {
     fireEvent.press(screen.getByText(submitLabel));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
     expect(svc.create).toHaveBeenCalledWith({
+      id: expect.stringMatching(UUID_RE),
       tipo: 'gasto',
       concepto: 'Almuerzo',
       categoria: 'Transporte',
@@ -130,6 +139,7 @@ describe('MovimientoFormScreen', () => {
     fireEvent.press(screen.getByText(submitLabel));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
     expect(svc.create).toHaveBeenCalledWith({
+      id: expect.stringMatching(UUID_RE),
       tipo: 'ingreso_variable',
       concepto: 'Freelance',
       categoria: '',
@@ -203,6 +213,66 @@ describe('MovimientoFormScreen', () => {
     mockParams = { transaction: existing };
     renderScreen();
     expect(screen.getByText('Comida')).toBeTruthy();
+  });
+
+  describe('without a connection', () => {
+    const fillExpense = () => {
+      fireEvent.changeText(screen.getByLabelText('Concepto'), 'Taxi');
+      typeAmount('400');
+      fireEvent.press(screen.getByText('Transporte'));
+    };
+
+    it('says it will be saved on the phone, and queues instead of sending', async () => {
+      markOffline();
+      renderScreen();
+      fillExpense();
+      fireEvent.press(screen.getByText('Guardar en el teléfono'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      expect(svc.create).not.toHaveBeenCalled();
+      const ops = await listOps();
+      expect(ops).toHaveLength(1);
+      expect(ops[0]).toMatchObject({ kind: 'transaction', url: '/transactions', userId: 'u1', label: 'Taxi' });
+      expect(ops[0].body).toMatchObject({ concepto: 'Taxi', monto: 400, tipo: 'gasto' });
+      expect(String(ops[0].body.id)).toMatch(UUID_RE);
+      expect(alert).toHaveBeenCalledWith('Guardado en el teléfono', expect.stringContaining('conexión'));
+    });
+
+    it('when the request is lost on the way, queues it under the id it already sent', async () => {
+      svc.create.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      renderScreen();
+      fillExpense();
+      fireEvent.press(screen.getByText('Registrar movimiento'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      const sentId = (svc.create.mock.calls[0][0] as any).id;
+      const ops = await listOps();
+      expect(ops).toHaveLength(1);
+      expect(ops[0].id).toBe(sentId);
+    });
+
+    it('does not queue what the server rejected: the user has to see the error', async () => {
+      svc.create.mockRejectedValue(Object.assign(new AxiosError('x', 'ERR_BAD_REQUEST'), { response: { status: 400, data: { message: 'Monto inválido' } } }));
+      renderScreen();
+      fillExpense();
+      fireEvent.press(screen.getByText('Registrar movimiento'));
+      await waitFor(() => expect(alert).toHaveBeenCalledWith('Error', 'Monto inválido'));
+      expect(await listOps()).toEqual([]);
+      expect(mockGoBack).not.toHaveBeenCalled();
+    });
+
+    it('editing still needs a connection: nothing is queued', async () => {
+      mockParams = { transaction: existing };
+      svc.update.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      renderScreen();
+      fireEvent.press(screen.getByText('Guardar cambios'));
+      await waitFor(() => expect(alert).toHaveBeenCalled());
+      expect(await listOps()).toEqual([]);
+    });
+
+    it('keeps the usual label while online', () => {
+      renderScreen();
+      expect(screen.getByText('Registrar movimiento')).toBeTruthy();
+      expect(screen.queryByText('Guardar en el teléfono')).toBeNull();
+    });
   });
 
   describe('amount keypad', () => {

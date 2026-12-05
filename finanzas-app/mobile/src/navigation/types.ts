@@ -37,6 +37,7 @@ export type GastosStackParamList = {
 export type MasStackParamList = {
   MasHome: undefined;
   Perfil: undefined;
+  Sincronizacion: undefined;
 } & MetasStackParamList & GastosStackParamList;
 
 // Stack del tab de Deudas

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { parseCsv } from './csv.util';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
@@ -129,13 +130,26 @@ export class TransactionsService {
 
   async create(dto: any, houseId: string): Promise<any> {
     this.assertNotNewFoodExpense(dto);
+    // A retried send of the same client id returns the movement already stored instead of duplicating it.
+    const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwned(id));
+    if (existing) return this.toFrontend(existing);
     const amounts = await this.resolveAmounts(dto, houseId);
     const tx = this.txRepo.create({
+      ...(dto.id ? { id: dto.id } : {}),
       ...this.fromFrontend(dto),
       ...amounts,
       house: { id: houseId } as any,
     });
-    return this.toFrontend(await this.txRepo.save(tx));
+    const saved = await saveOrReuse(
+      () => this.txRepo.save(tx),
+      async () => (dto.id ? (await this.loadOwned(dto.id))?.row ?? null : null),
+    );
+    return this.toFrontend(saved);
+  }
+
+  private async loadOwned(id: string) {
+    const row = await this.txRepo.findOne({ where: { id }, relations: { house: true } });
+    return row ? { row, ownerHouseId: row.house?.id ?? null } : null;
   }
 
   async update(id: string, houseId: string, dto: any): Promise<any> {
