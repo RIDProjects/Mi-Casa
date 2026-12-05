@@ -11,6 +11,12 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+import { AxiosError } from 'axios';
+import { listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 import GoalFormScreen from '../GoalFormScreen';
 import { savingsService } from '../../services/savings.service';
 
@@ -62,12 +68,36 @@ const fill = (nombre: string, meta: string, meses: string) => {
 
 describe('GoalFormScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     mockParams = undefined;
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  it('without a connection it saves the goal on the phone and queues it', async () => {
+    markOffline();
+    renderScreen();
+    fill('Viaje', '1500', '12');
+    fireEvent.press(screen.getByText('Guardar en el teléfono'));
+    await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+    expect(svc.create).not.toHaveBeenCalled();
+    const [op] = await listOps();
+    expect(op).toMatchObject({ kind: 'savings-goal', url: '/savings-goals', userId: 'u1', label: 'Viaje' });
+    expect(op.body).toMatchObject({ nombre: 'Viaje', montoMeta: 1500, mesesParaAhorrarla: 12 });
+    expect(String(op.body.id)).toMatch(UUID_RE);
+  });
+
+  it('editing a goal still needs a connection: nothing is queued', async () => {
+    mockParams = { goalId: 'g1' };
+    svc.update.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+    renderScreen(goal);
+    fireEvent.press(screen.getByText('Guardar cambios'));
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+    expect(await listOps()).toEqual([]);
+  });
 
   it('creates a goal with the right payload and invalidates the queries', async () => {
     svc.create.mockResolvedValue({} as any);
@@ -78,6 +108,7 @@ describe('GoalFormScreen', () => {
     fireEvent.press(screen.getByText('Crear meta'));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
     expect(svc.create).toHaveBeenCalledWith({
+      id: expect.stringMatching(UUID_RE),
       nombre: 'Viaje',
       emoji: '🏠',
       montoMeta: 1500.5,

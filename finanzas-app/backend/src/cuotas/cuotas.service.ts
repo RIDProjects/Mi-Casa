@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { Cuota } from '../database/entities/cuota.entity';
 import { CreateCuotaDto } from './dto/create-cuota.dto';
 import { addMonthsClamped } from '../common/dates';
@@ -45,13 +46,25 @@ export class CuotasService {
     return fields;
   }
 
+  private async loadOwned(id: string) {
+    const row = await this.repo.findOne({ where: { id }, relations: { house: true } });
+    return row ? { row, ownerHouseId: row.house?.id ?? null } : null;
+  }
+
   async create(dto: CreateCuotaDto, houseId: string) {
+    // A retried send of the same client id returns the cuota already stored instead of duplicating it.
+    const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwned(id));
+    if (existing) return this.computeFields(existing);
     const cuota = this.repo.create({
+      ...(dto.id ? { id: dto.id } : {}),
       ...this.toEntityFields(dto),
       paidInstallments: dto.paidInstallments ?? 0,
       house: { id: houseId } as any,
     });
-    const saved = await this.repo.save(cuota);
+    const saved = await saveOrReuse(
+      () => this.repo.save(cuota),
+      async () => (dto.id ? (await this.loadOwned(dto.id))?.row ?? null : null),
+    );
     return this.computeFields(saved);
   }
 

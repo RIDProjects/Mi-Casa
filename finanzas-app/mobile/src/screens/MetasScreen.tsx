@@ -13,6 +13,7 @@ import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius, Tone, toneInk, toneTint } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
+import PendingOpsCard from '../components/PendingOpsCard';
 import { ActionBar, Badge, Button, Card, EmptyState, ErrorState, PageHeader, ProgressBar, ProgressRing, Reveal, Screen, Skeleton, TextField } from '../components/ui';
 
 const fmt = formatMoney;
@@ -269,6 +270,8 @@ export default function MetasScreen() {
       <Reveal index={0}>
         <PageHeader title="Metas de Ahorro" />
       </Reveal>
+
+      <PendingOpsCard kinds={['savings-goal']} />
 
       {isLoading && <SkeletonBlocks />}
 

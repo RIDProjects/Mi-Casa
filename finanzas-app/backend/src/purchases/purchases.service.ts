@@ -1,3 +1,4 @@
+import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -55,9 +56,20 @@ export class PurchasesService {
     return { ...resolved, budgetSynced: synced, summary: this.calcSummary(resolved as PurchaseList, rates) };
   }
 
+  private async loadOwnedList(id: string) {
+    const row = await this.listRepo.findOne({ where: { id }, relations: { house: true } });
+    return row ? { row, ownerHouseId: row.house?.id ?? null } : null;
+  }
+
   async createList(dto: any, houseId: string) {
-    const list = this.listRepo.create({ ...dto, house: { id: houseId } });
-    return this.listRepo.save(list);
+    // A retried send of the same client id returns the list already stored instead of duplicating it.
+    const existing = await reuseByClientId(dto?.id, houseId, (id) => this.loadOwnedList(id));
+    if (existing) return existing;
+    const list = this.listRepo.create({ ...dto, house: { id: houseId } } as Partial<PurchaseList>);
+    return saveOrReuse(
+      () => this.listRepo.save(list),
+      async () => (dto?.id ? (await this.loadOwnedList(dto.id))?.row ?? null : null),
+    );
   }
 
   async updateList(id: string, houseId: string, dto: any) {
@@ -80,9 +92,20 @@ export class PurchasesService {
   async addItem(listId: string, houseId: string, dto: any) {
     const list = await this.listRepo.findOne({ where: { id: listId, house: { id: houseId } } });
     if (!list) throw new NotFoundException('Lista no encontrada');
+    // A retried send of the same client id returns the line already stored instead of duplicating it.
+    const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwnedItem(id));
+    if (existing) return this.formatItemResponse(existing);
     const item = this.itemRepo.create({ ...dto, list });
-    const saved = await this.itemRepo.save(item as unknown as PurchaseItem);
+    const saved = await saveOrReuse(
+      () => this.itemRepo.save(item as unknown as PurchaseItem),
+      async () => (dto.id ? (await this.loadOwnedItem(dto.id))?.row ?? null : null),
+    );
     return this.formatItemResponse(saved);
+  }
+
+  private async loadOwnedItem(id: string) {
+    const row = await this.itemRepo.findOne({ where: { id }, relations: { list: { house: true } } });
+    return row ? { row, ownerHouseId: row.list?.house?.id ?? null } : null;
   }
 
   async updateItem(itemId: string, houseId: string, dto: any) {

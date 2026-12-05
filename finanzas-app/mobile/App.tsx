@@ -9,6 +9,8 @@ import { AuthProvider } from './src/context/AuthContext';
 import AppNavigator from './src/navigation/AppNavigator';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
 import { initSentry } from './src/config/sentry';
+import { recheckConnectivity } from './src/offline/connectivity';
+import OutboxSyncer from './src/offline/OutboxSyncer';
 
 // No-op si EXPO_PUBLIC_SENTRY_DSN no está seteada.
 initSentry();
@@ -40,6 +42,8 @@ function onAppStateChange(status: AppStateStatus) {
   if (Platform.OS !== 'web') {
     focusManager.setFocused(status === 'active');
   }
+  // Back from the background: if the app thought it was offline, find out right away.
+  if (status === 'active') void recheckConnectivity();
 }
 
 export default function App() {
@@ -59,6 +63,7 @@ export default function App() {
         <GestureHandlerRootView style={styles.flex}>
           <QueryClientProvider client={queryClient}>
             <AuthProvider>
+              <OutboxSyncer />
               <AppNavigator />
             </AuthProvider>
           </QueryClientProvider>
