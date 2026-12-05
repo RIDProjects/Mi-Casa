@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { loadOutbox, useOutbox } from '../offline/outbox';
 import {
   View,
   Text,
@@ -163,10 +164,18 @@ export default function ProfileScreen() {
   const [showDeleteAccount, setShowDeleteAccount] = useState(false);
   const [showCountry, setShowCountry] = useState(false);
 
+  const outbox = useOutbox();
+  useEffect(() => {
+    void loadOutbox();
+  }, []);
+  const unsent = outbox.filter((op) => op.userId === user?.id).length;
+
   const handleLogout = () => {
     Alert.alert(
       'Cerrar sesión',
-      '¿Estás seguro que quieres cerrar sesión?',
+      unsent > 0
+        ? `Tienes ${unsent} ${unsent === 1 ? 'registro sin enviar' : 'registros sin enviar'}. Se quedan guardados en el teléfono y se enviarán cuando vuelvas a entrar con esta cuenta y haya conexión.\n\n¿Cerrar sesión?`
+        : '¿Estás seguro que quieres cerrar sesión?',
       [
         { text: 'Cancelar', style: 'cancel' },
         {

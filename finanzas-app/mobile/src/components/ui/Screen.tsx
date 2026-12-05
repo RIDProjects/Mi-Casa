@@ -6,6 +6,7 @@ import { useTheme } from '../../theme/ThemeContext';
 import LedgerBackground from './LedgerBackground';
 import { TabBarContext } from '../../navigation/TabBarContext';
 import { useHeaderOverlap } from '../../hooks/useHeaderOverlap';
+import OfflineBanner from '../OfflineBanner';
 
 type Edge = 'top' | 'bottom' | 'left' | 'right';
 
@@ -41,6 +42,7 @@ export default function Screen({ children, scroll = true, refreshing, onRefresh,
       <StatusBar style={isDark ? 'light' : 'dark'} />
       <LedgerBackground />
       <SafeAreaView style={styles.flex} edges={effectiveEdges(edges, underTabBar ?? inTabs)}>
+        <OfflineBanner />
         {scroll ? (
           <ScrollView
             contentContainerStyle={[styles.content, contentStyle]}

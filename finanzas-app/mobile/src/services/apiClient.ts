@@ -1,6 +1,8 @@
 import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/api';
+import { getConnectivity, isNetworkError, markOffline, markOnline } from '../offline/connectivity';
+import { clearReadCache, loadRead, saveRead } from '../offline/readCache';
 
 // Callback registrado por AuthContext para manejar sesión expirada
 // sin crear una dependencia circular.
@@ -8,6 +10,18 @@ let _onUnauthorized: (() => void) | null = null;
 
 export function registerUnauthorizedHandler(cb: () => void): void {
   _onUnauthorized = cb;
+}
+
+const FROM_CACHE_HEADER = 'x-served-from-cache';
+const OFFLINE_TIMEOUT_MS = 5000;
+
+/** Only plain reads are saved and replayed: never writes, and never authentication calls. */
+function isCacheable(config: InternalAxiosRequestConfig): boolean {
+  return (config.method ?? 'get').toLowerCase() === 'get' && !(config.url ?? '').startsWith('/auth');
+}
+
+function servedFromCache(config: InternalAxiosRequestConfig, data: unknown) {
+  return { data, status: 200, statusText: 'OK (saved)', headers: { [FROM_CACHE_HEADER]: '1' }, config, request: {} };
 }
 
 const apiClient: AxiosInstance = axios.create({
@@ -23,6 +37,12 @@ apiClient.interceptors.request.use(
     if (token && config.headers) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+    // Known offline: answer reads from what was saved, and fail fast when nothing was.
+    if (isCacheable(config) && !getConnectivity().online) {
+      const hit = await loadRead(apiClient.getUri(config));
+      if (hit) config.adapter = async (cfg) => servedFromCache(cfg, hit.data);
+      else config.timeout = Math.min(config.timeout ?? OFFLINE_TIMEOUT_MS, OFFLINE_TIMEOUT_MS);
+    }
     return config;
   },
   (error) => Promise.reject(error),
@@ -31,12 +51,27 @@ apiClient.interceptors.request.use(
 // Interceptor de response: maneja 401 y limpia sesión
 // Solo dispara logout si HAY un token guardado (no durante el intento de login)
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (!response.headers?.[FROM_CACHE_HEADER]) {
+      markOnline();
+      if (isCacheable(response.config)) void saveRead(apiClient.getUri(response.config), response.data);
+    }
+    return response;
+  },
   async (error) => {
+    if (isNetworkError(error)) {
+      markOffline();
+      // A read that cannot reach the server falls back to the last saved answer, so screens keep working.
+      if (error.config && isCacheable(error.config)) {
+        const hit = await loadRead(apiClient.getUri(error.config));
+        if (hit) return servedFromCache(error.config, hit.data);
+      }
+    }
     if (error.response?.status === 401) {
       const token = await AsyncStorage.getItem('token');
       if (token) {
         await AsyncStorage.multiRemove(['token', 'user']);
+        await clearReadCache();
         _onUnauthorized?.();
       }
     }

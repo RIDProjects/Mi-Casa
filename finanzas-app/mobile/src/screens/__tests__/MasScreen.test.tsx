@@ -3,6 +3,7 @@ import { render, fireEvent, screen, waitFor } from '@testing-library/react-nativ
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MasScreen, { MAS_GROUPS } from '../MasScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -83,6 +84,18 @@ describe('MasScreen', () => {
     });
   });
 
+  it('opens Sincronización and shows how many records wait on the phone', async () => {
+    mockUser = { id: 'u1', name: 'Ana' };
+    await resetOutboxForTests();
+    await enqueue({ id: 'a', userId: 'u1', kind: 'transaction', url: '/transactions', body: { id: 'a' }, label: 'Taxi' });
+    await enqueue({ id: 'b', userId: 'other', kind: 'transaction', url: '/transactions', body: { id: 'b' }, label: 'Ajeno' });
+    renderHub();
+    expect(await screen.findByText('1 pendiente')).toBeTruthy();
+    fireEvent.press(screen.getByLabelText('Sincronización'));
+    expect(mockNavigate).toHaveBeenCalledWith('Sincronizacion');
+    await resetOutboxForTests();
+  });
+
   it('greets the signed-in user and lists every group', () => {
     renderHub();
     expect(screen.getByText('Sesión de Ana Pérez')).toBeTruthy();
@@ -106,8 +119,8 @@ describe('MasScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith(route);
   });
 
-  it('exposes exactly the ten destinations (Deudas and Presupuesto are tabs now)', () => {
-    expect(MAS_GROUPS.flatMap((g) => g.entries).length).toBe(10);
+  it('exposes exactly the eleven destinations (Deudas and Presupuesto are tabs now)', () => {
+    expect(MAS_GROUPS.flatMap((g) => g.entries).length).toBe(11);
     expect(MAS_GROUPS.flatMap((g) => g.entries).some((e) => e.label === 'Deudas' || e.label === 'Presupuesto')).toBe(false);
   });
 

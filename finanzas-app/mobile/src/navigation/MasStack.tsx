@@ -6,6 +6,7 @@ import MasScreen from '../screens/MasScreen';
 import MetasScreen from '../screens/MetasScreen';
 import GoalFormScreen from '../screens/GoalFormScreen';
 import ProfileScreen from '../screens/ProfileScreen';
+import SyncScreen from '../screens/SyncScreen';
 import ShoppingListScreen from '../screens/expenses/ShoppingListScreen';
 import ExpenseRegistryScreen from '../screens/expenses/ExpenseRegistryScreen';
 import AddHouseholdExpenseScreen from '../screens/expenses/AddHouseholdExpenseScreen';
@@ -41,6 +42,7 @@ export default function MasStack() {
         })}
       />
       <Stack.Screen name="Perfil" component={ProfileScreen} options={{ headerTitle: '' }} />
+      <Stack.Screen name="Sincronizacion" component={SyncScreen} options={{ headerTitle: '' }} />
       {/* Gastos del hogar (antes un tab): lista de compras y registro de gastos */}
       <Stack.Screen name="ShoppingList" component={ShoppingListScreen} options={{ title: 'Lista de Compras' }} />
       <Stack.Screen name="ExpenseRegistry" component={ExpenseRegistryScreen} options={{ title: 'Gastos del hogar' }} />
