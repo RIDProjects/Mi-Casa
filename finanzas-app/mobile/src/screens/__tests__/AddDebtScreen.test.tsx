@@ -11,6 +11,12 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+import { AxiosError } from 'axios';
+import { listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 import AddDebtScreen from '../debts/AddDebtScreen';
 import { debtsService } from '../../services/debts.service';
 
@@ -40,12 +46,55 @@ const renderScreen = (existing?: any) => {
 
 describe('AddDebtScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     mockParams = undefined;
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  describe('without a connection', () => {
+    const fillDebt = () => {
+      fireEvent.changeText(screen.getByPlaceholderText('Ej: Juan, Papá, Empresa X...'), 'Ana');
+      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '50');
+    };
+
+    it('sends the debt with an id when online and keeps the usual label', async () => {
+      svc.create.mockResolvedValue({} as any);
+      renderScreen();
+      expect(screen.queryByText('Guardar en el teléfono')).toBeNull();
+      fillDebt();
+      fireEvent.press(screen.getByText('Registrar deuda'));
+      await waitFor(() => expect(svc.create).toHaveBeenCalled());
+      expect(String((svc.create.mock.calls[0][0] as any).id)).toMatch(UUID_RE);
+    });
+
+    it('queues the debt on the phone when it already knows it is offline', async () => {
+      markOffline();
+      renderScreen();
+      fillDebt();
+      fireEvent.press(screen.getByText('Guardar en el teléfono'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      expect(svc.create).not.toHaveBeenCalled();
+      const [op] = await listOps();
+      expect(op).toMatchObject({ kind: 'debt', url: '/debts', userId: 'u1', label: 'Ana' });
+      expect(op.body).toMatchObject({ personName: 'Ana', amount: 50, type: 'they_owe_me' });
+      expect(String(op.body.id)).toMatch(UUID_RE);
+      expect(alert).toHaveBeenCalledWith('Guardado en el teléfono', expect.stringContaining('conexión'));
+    });
+
+    it('queues under the id it already sent when the request is lost on the way', async () => {
+      svc.create.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      renderScreen();
+      fillDebt();
+      fireEvent.press(screen.getByText('Registrar deuda'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      const sentId = (svc.create.mock.calls[0][0] as any).id;
+      expect((await listOps()).map((o) => o.id)).toEqual([sentId]);
+    });
+  });
 
   it('renders the form with the default type', () => {
     renderScreen();
@@ -116,7 +165,7 @@ describe('AddDebtScreen', () => {
     fireEvent.changeText(screen.getByPlaceholderText('Descripción adicional...'), '  cena ');
     fireEvent.press(screen.getByText('Registrar deuda'));
     await waitFor(() =>
-      expect(svc.create).toHaveBeenCalledWith({ personName: 'Ana', amount: 12.5, note: 'cena', type: 'i_owe', priority: 'media' }),
+      expect(svc.create).toHaveBeenCalledWith({ id: expect.stringMatching(UUID_RE), personName: 'Ana', amount: 12.5, note: 'cena', type: 'i_owe', priority: 'media' }),
     );
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
   });

@@ -5,6 +5,12 @@ import AddHouseholdExpenseScreen from '../expenses/AddHouseholdExpenseScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import { householdExpensesService } from '../../services/household-expenses.service';
 import { yesterdayLocalISO } from '../../utils/dates';
+import { AxiosError } from 'axios';
+import { listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -46,11 +52,58 @@ const openSalida = async () => {
 };
 
 describe('AddHouseholdExpenseScreen', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     mockGetMonth.mockResolvedValue({
       monedaLocal: 'USD',
       monedas: [{ code: 'USD', symbol: '$' }, { code: 'CUP', symbol: '₱' }],
+    });
+  });
+
+  describe('Salida without a connection', () => {
+    const fill = async () => {
+      renderForm();
+      await openSalida();
+      await screen.findByText('CUP');
+      fireEvent.changeText(screen.getByPlaceholderText('Ej: Cena afuera, Uber...'), 'Cena');
+      fireEvent.changeText(screen.getByPlaceholderText('0.00'), '10');
+    };
+
+    it('saves on the phone and queues it when it already knows it is offline', async () => {
+      markOffline();
+      const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await fill();
+      fireEvent.press(screen.getByText('Guardar en el teléfono'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      expect(mockCreate).not.toHaveBeenCalled();
+      const [op] = await listOps();
+      expect(op).toMatchObject({ kind: 'household-expense', url: '/household-expenses', userId: 'u1', label: 'Cena' });
+      expect(op.body).toMatchObject({ descripcion: 'Cena', monto: 10 });
+      expect(String(op.body.id)).toMatch(UUID_RE);
+      expect(alertSpy).toHaveBeenCalledWith('Guardado en el teléfono', expect.stringContaining('conexión'));
+    });
+
+    it('queues under the id it already sent when the request is lost on the way', async () => {
+      mockCreate.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+      await fill();
+      fireEvent.press(screen.getByText('Guardar salida'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      const sentId = mockCreate.mock.calls[0][0].id;
+      expect(String(sentId)).toMatch(UUID_RE);
+      expect((await listOps()).map((o) => o.id)).toEqual([sentId]);
+    });
+
+    it('online it sends with an id and keeps the usual label', async () => {
+      mockCreate.mockResolvedValue({});
+      await fill();
+      expect(screen.queryByText('Guardar en el teléfono')).toBeNull();
+      fireEvent.press(screen.getByText('Guardar salida'));
+      await waitFor(() => expect(mockCreate).toHaveBeenCalled());
+      expect(String(mockCreate.mock.calls[0][0].id)).toMatch(UUID_RE);
+      expect(await listOps()).toEqual([]);
     });
   });
 
