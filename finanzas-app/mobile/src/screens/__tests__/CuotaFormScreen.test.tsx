@@ -11,6 +11,12 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+import { AxiosError } from 'axios';
+import { listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 import CuotaFormScreen from '../CuotaFormScreen';
 import { cuotasService } from '../../services/cuotas.service';
 
@@ -54,12 +60,46 @@ const fillRequired = () => {
 
 describe('CuotaFormScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     mockParams = undefined;
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  describe('without a connection', () => {
+    it('saves on the phone and queues it when it already knows it is offline', async () => {
+      markOffline();
+      renderScreen();
+      fillRequired();
+      fireEvent.press(screen.getByText('Guardar en el teléfono'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      expect(svc.create).not.toHaveBeenCalled();
+      const [op] = await listOps();
+      expect(op).toMatchObject({ kind: 'cuota', url: '/cuotas', userId: 'u1', label: 'Lavarropas' });
+      expect(op.body).toMatchObject({ description: 'Lavarropas', totalAmount: 900.5 });
+      expect(String(op.body.id)).toMatch(UUID_RE);
+      expect(alert).toHaveBeenCalledWith('Guardado en el teléfono', expect.stringContaining('conexión'));
+    });
+
+    it('queues under the id it already sent when the request is lost on the way', async () => {
+      svc.create.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      renderScreen();
+      fillRequired();
+      fireEvent.press(screen.getByText('Registrar cuota'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      const sentId = (svc.create.mock.calls[0][0] as any).id;
+      expect((await listOps()).map((o) => o.id)).toEqual([sentId]);
+    });
+
+    it('keeps the usual label while online', () => {
+      renderScreen();
+      expect(screen.getByText('Registrar cuota')).toBeTruthy();
+      expect(screen.queryByText('Guardar en el teléfono')).toBeNull();
+    });
+  });
 
   it('creates a plan computing the installment amount and invalidates the queries', async () => {
     svc.create.mockResolvedValue({} as any);
@@ -69,6 +109,7 @@ describe('CuotaFormScreen', () => {
     fireEvent.press(screen.getByText('Registrar cuota'));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
     expect(svc.create).toHaveBeenCalledWith({
+      id: expect.stringMatching(UUID_RE),
       description: 'Lavarropas',
       totalAmount: 900.5,
       totalInstallments: 3,
@@ -94,6 +135,7 @@ describe('CuotaFormScreen', () => {
     fireEvent.press(screen.getByText('Registrar cuota'));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
     expect(svc.create).toHaveBeenCalledWith({
+      id: expect.stringMatching(UUID_RE),
       description: 'Lavarropas',
       store: 'Garbarino',
       totalAmount: 900.5,

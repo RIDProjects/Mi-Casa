@@ -11,6 +11,12 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
 
+import { AxiosError } from 'axios';
+import { listOps, resetOutboxForTests } from '../../offline/outbox';
+import { markOffline, resetConnectivityForTests } from '../../offline/connectivity';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 import TarjetaFormScreen from '../TarjetaFormScreen';
 import { creditCardsService } from '../../services/creditCards.service';
 
@@ -55,12 +61,46 @@ const fillRequired = () => {
 
 describe('TarjetaFormScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
+    resetConnectivityForTests();
     mockParams = undefined;
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  describe('without a connection', () => {
+    it('saves on the phone and queues it when it already knows it is offline', async () => {
+      markOffline();
+      renderScreen();
+      fillRequired();
+      fireEvent.press(screen.getByText('Guardar en el teléfono'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      expect(svc.create).not.toHaveBeenCalled();
+      const [op] = await listOps();
+      expect(op).toMatchObject({ kind: 'credit-card', url: '/credit-cards', userId: 'u1', label: 'Master' });
+      expect(op.body).toMatchObject({ banco: 'BBVA', nombreTarjeta: 'Master', saldoActual: 150.5 });
+      expect(String(op.body.id)).toMatch(UUID_RE);
+      expect(alert).toHaveBeenCalledWith('Guardado en el teléfono', expect.stringContaining('conexión'));
+    });
+
+    it('queues under the id it already sent when the request is lost on the way', async () => {
+      svc.create.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      renderScreen();
+      fillRequired();
+      fireEvent.press(screen.getByText('Registrar tarjeta'));
+      await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
+      const sentId = (svc.create.mock.calls[0][0] as any).id;
+      expect((await listOps()).map((o) => o.id)).toEqual([sentId]);
+    });
+
+    it('keeps the usual label while online', () => {
+      renderScreen();
+      expect(screen.getByText('Registrar tarjeta')).toBeTruthy();
+      expect(screen.queryByText('Guardar en el teléfono')).toBeNull();
+    });
+  });
 
   it('creates a card with the right payload and invalidates the queries', async () => {
     svc.create.mockResolvedValue({} as any);
@@ -72,6 +112,7 @@ describe('TarjetaFormScreen', () => {
     fireEvent.press(screen.getByText('Registrar tarjeta'));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
     expect(svc.create).toHaveBeenCalledWith({
+      id: expect.stringMatching(UUID_RE),
       banco: 'BBVA',
       nombreTarjeta: 'Master',
       tasaAnual: 30,
@@ -109,7 +150,7 @@ describe('TarjetaFormScreen', () => {
     fireEvent.changeText(screen.getByLabelText('Saldo disponible'), '90,5');
     fireEvent.press(screen.getByText('Registrar tarjeta'));
     await waitFor(() => expect(svc.create).toHaveBeenCalled());
-    expect(svc.create).toHaveBeenCalledWith({ tipo: 'debit', banco: 'BBVA', nombreTarjeta: 'Nómina', saldoActual: 90.5 });
+    expect(svc.create).toHaveBeenCalledWith({ id: expect.stringMatching(UUID_RE), tipo: 'debit', banco: 'BBVA', nombreTarjeta: 'Nómina', saldoActual: 90.5 });
   });
 
   it('shows validation messages and makes no API call', () => {

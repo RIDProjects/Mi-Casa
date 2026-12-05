@@ -10,6 +10,7 @@ import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius, Tone, toneInk, toneTint } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
+import PendingOpsCard, { usePendingCount } from '../components/PendingOpsCard';
 import { ActionBar, Button, Card, EmptyState, ErrorState, PageHeader, ProgressBar, ProgressRing, Reveal, Screen, Skeleton } from '../components/ui';
 import CategoryNameModal from './budget/CategoryNameModal';
 import PlanParamsModal from './budget/PlanParamsModal';
@@ -149,13 +150,18 @@ export default function BudgetScreen() {
 
   const { refreshing, onRefresh } = useManualRefresh(refetch);
 
+  const hasPending = usePendingCount(['budget-income', 'budget-category', 'budget-expense']) > 0;
+
   const header = (
-    <Reveal index={0}>
-      <PageHeader
-        title="Presupuesto"
-        subtitle={budget ? `${budget.name}${budget.year ? ` — ${budget.year}` : ''}` : undefined}
-      />
-    </Reveal>
+    <>
+      <Reveal index={0}>
+        <PageHeader
+          title="Presupuesto"
+          subtitle={budget ? `${budget.name}${budget.year ? ` — ${budget.year}` : ''}` : undefined}
+        />
+      </Reveal>
+      {hasPending ? <PendingOpsCard kinds={['budget-income', 'budget-category', 'budget-expense']} /> : null}
+    </>
   );
 
   if (isLoading) {

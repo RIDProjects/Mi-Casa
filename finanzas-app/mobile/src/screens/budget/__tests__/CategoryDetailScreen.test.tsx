@@ -25,6 +25,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 const api = apiClient as jest.Mocked<typeof apiClient>;
+jest.mock('../../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 
 const exp = (id: string, name: string, amount: number, periodicity: string, over: any = {}) => ({
   id, name, amount, periodicity, isFixed: false, isCreditCard: false, isAntExpense: false, ...over,
@@ -169,6 +170,7 @@ describe('CategoryDetailScreen', () => {
     fireEvent.press(screen.getByText('Guardar'));
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith('/budget/categories/c1/expenses', {
+        id: expect.any(String),
         name: 'Netflix',
         amount: 12.5,
         periodicity: 'quarterly',

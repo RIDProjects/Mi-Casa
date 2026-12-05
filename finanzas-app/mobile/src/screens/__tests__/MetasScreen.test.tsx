@@ -2,6 +2,9 @@ import { Alert } from 'react-native';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MetasScreen from '../MetasScreen';
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 import { ThemeProvider } from '../../theme/ThemeContext';
 import apiClient from '../../services/apiClient';
 
@@ -51,7 +54,18 @@ const renderMetas = () => {
 };
 
 describe('MetasScreen', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await resetOutboxForTests();
+  });
+
+  it('lists the goals saved without a connection as pending', async () => {
+    mockGet.mockResolvedValue({ data: [] });
+    await enqueue({ id: 'g1', userId: 'u1', kind: 'savings-goal', url: '/savings-goals', body: { id: 'g1' }, label: 'Viaje pendiente' });
+    renderMetas();
+    expect(await screen.findByText('Viaje pendiente')).toBeTruthy();
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+  });
 
   it('shows the skeleton while loading', () => {
     mockGet.mockImplementation(() => new Promise(() => {}));

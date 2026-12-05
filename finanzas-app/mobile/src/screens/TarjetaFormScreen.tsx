@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, KeyboardAvoidingView, Platform, Alert } from 'react-native';
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { creditCardsService } from '../services/creditCards.service';
+import { useAuth } from '../context/AuthContext';
+import { createOrQueue } from '../offline/createOrQueue';
+import { useConnectivity } from '../offline/connectivity';
+import { newId } from '../offline/uuid';
+import { formatMoney } from '../utils/currency';
 import { CardPaymentType, CardType, CreditCardPayload } from '../types';
 import { RootStackParamList } from '../navigation/types';
 import { useThemedStyles } from '../theme/ThemeContext';
@@ -91,12 +96,32 @@ export default function TarjetaFormScreen() {
   const [tipoPago, setTipoPago] = useState<CardPaymentType>(existing?.tipoPago ?? 'full');
   const [errors, setErrors] = useState<FormErrors>({});
 
+  const { user } = useAuth();
+  const { online } = useConnectivity();
+  // One id per form: saving again after a lost answer must not create a second record.
+  const clientId = useRef(newId()).current;
+
   const saveMut = useMutation({
-    mutationFn: (data: CreditCardPayload) =>
-      isEditing ? creditCardsService.update(existing!.id, data) : creditCardsService.create(data),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['credit-cards'] });
-      qc.invalidateQueries({ queryKey: ['summary'] });
+    mutationFn: async (data: CreditCardPayload) => {
+      if (isEditing) return { queued: false as const, data: await creditCardsService.update(existing!.id, data) };
+      const body = { ...data, id: clientId };
+      return createOrQueue({
+        kind: 'credit-card',
+        url: '/credit-cards',
+        userId: user?.id,
+        body,
+        label: data.nombreTarjeta || data.banco || 'Tarjeta',
+        detail: data.banco || undefined,
+        send: () => creditCardsService.create(body),
+      });
+    },
+    onSuccess: (result) => {
+      if (result.queued) {
+        Alert.alert('Guardado en el teléfono', 'Se enviará cuando haya conexión.');
+      } else {
+        qc.invalidateQueries({ queryKey: ['credit-cards'] });
+        qc.invalidateQueries({ queryKey: ['summary'] });
+      }
       navigation.goBack();
     },
     onError: (err: any) => {
@@ -310,7 +335,7 @@ export default function TarjetaFormScreen() {
                 style={styles.cancel}
               />
               <Button
-                label={isEditing ? 'Guardar cambios' : 'Registrar tarjeta'}
+                label={isEditing ? 'Guardar cambios' : online ? 'Registrar tarjeta' : 'Guardar en el teléfono'}
                 icon="checkmark-outline"
                 onPress={handleSubmit}
                 loading={isPending}

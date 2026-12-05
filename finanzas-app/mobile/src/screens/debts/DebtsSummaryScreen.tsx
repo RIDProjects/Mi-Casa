@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useScreenPolling } from '../../hooks/useScreenPolling';
 import {
   View,
@@ -17,6 +17,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { summaryService } from '../../services/summary.service';
 import { DebtHealthCard } from '../../components/common/DebtHealthCard';
 import { debtsService } from '../../services/debts.service';
+import { useAuth } from '../../context/AuthContext';
+import { createOrQueue } from '../../offline/createOrQueue';
+import { newId } from '../../offline/uuid';
+import { formatMoney } from '../../utils/currency';
+import PendingOpsCard from '../../components/PendingOpsCard';
 import { Debt } from '../../types';
 import { useMoney } from '../../hooks/useMoney';
 import DebtCard from '../../components/debts/DebtCard';
@@ -175,11 +180,31 @@ export default function DebtsSummaryScreen() {
   }, [qc]);
 
   const [paying, setPaying] = useState<Debt | null>(null);
+  const { user } = useAuth();
+  // One id per opened abono prompt: saving again after a lost answer must not lower the balance twice.
+  const abonoId = useRef(newId());
+  const openPayment = (debt: Debt) => {
+    abonoId.current = newId();
+    setPaying(debt);
+  };
   const paymentMut = useMutation({
-    mutationFn: ({ id, amount }: { id: string; amount: number }) => debtsService.addPayment(id, amount),
-    onSuccess: () => {
-      invalidate();
-      qc.invalidateQueries({ queryKey: ['debt-health'] });
+    mutationFn: ({ debt, amount }: { debt: Debt; amount: number }) =>
+      createOrQueue({
+        kind: 'debt-payment',
+        url: `/debts/${debt.id}/payments`,
+        userId: user?.id,
+        body: { id: abonoId.current, amount },
+        label: `Abono a ${debt.personName}`,
+        detail: formatMoney(amount, undefined),
+        send: () => debtsService.addPayment(debt.id, amount, abonoId.current),
+      }),
+    onSuccess: (result) => {
+      if (result.queued) {
+        Alert.alert('Guardado en el teléfono', 'Se enviará cuando haya conexión.');
+      } else {
+        invalidate();
+        qc.invalidateQueries({ queryKey: ['debt-health'] });
+      }
       setPaying(null);
     },
     onError: (err: any) => {
@@ -280,7 +305,7 @@ export default function DebtsSummaryScreen() {
           onMarkPaid={(id) => markPaidMut.mutate(id)}
           onDelete={(id) => deleteMut.mutate(id)}
           onEdit={(id) => navigation.navigate('AddDebt', { debtId: id })}
-          onAddPayment={(d) => setPaying(d)}
+          onAddPayment={openPayment}
         />
       </Reveal>
     );
@@ -367,6 +392,8 @@ export default function DebtsSummaryScreen() {
         </Card>
       </Reveal>
 
+      <PendingOpsCard kinds={['debt', 'debt-payment']} />
+
       {debtHealth && debtHealth.status !== 'sin_deudas' && (
         <Reveal index={2}>
           <DebtHealthCard data={debtHealth} fmt={fmt} />
@@ -433,7 +460,7 @@ export default function DebtsSummaryScreen() {
         debt={paying}
         pending={paymentMut.isPending}
         onClose={() => setPaying(null)}
-        onSubmit={(amount) => paying && paymentMut.mutate({ id: paying.id, amount })}
+        onSubmit={(amount) => paying && paymentMut.mutate({ debt: paying, amount })}
       />
     </Screen>
   );

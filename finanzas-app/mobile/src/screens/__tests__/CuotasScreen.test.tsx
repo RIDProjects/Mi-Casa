@@ -2,6 +2,9 @@ import { Alert } from 'react-native';
 import { render, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from '../../theme/ThemeContext';
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
+
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -53,11 +56,22 @@ const confirm = (alert: jest.SpyInstance, text: string) =>
 
 describe('CuotasScreen', () => {
   let alert: jest.SpyInstance;
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
+    await resetOutboxForTests();
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
   afterEach(() => alert.mockRestore());
+
+  it('lists what was saved without a connection as pending', async () => {
+    svc.getAll.mockResolvedValue([] as any);
+    await enqueue({ id: 'p1', userId: 'u1', kind: 'cuota', url: '/x', body: { id: 'p1' }, label: 'Laptop pendiente' });
+    await enqueue({ id: 'p2', userId: 'other', kind: 'cuota', url: '/x', body: { id: 'p2' }, label: 'De otra cuenta' });
+    renderScreen();
+    expect(await screen.findByText('Laptop pendiente')).toBeTruthy();
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+    expect(screen.queryByText('De otra cuenta')).toBeNull();
+  });
 
   it('shows the skeleton while loading', () => {
     svc.getAll.mockImplementation(() => new Promise(() => {}));

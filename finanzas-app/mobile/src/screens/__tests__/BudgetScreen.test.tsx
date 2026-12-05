@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BudgetScreen from '../BudgetScreen';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import apiClient from '../../services/apiClient';
+import { enqueue, resetOutboxForTests } from '../../offline/outbox';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -19,6 +20,7 @@ jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate:
 
 const mockGet = apiClient.get as jest.Mock;
 const mockPost = apiClient.post as jest.Mock;
+jest.mock('../../context/AuthContext', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }));
 
 const exp = (id: string, amount: number, periodicity: string) => ({
   id, name: id, amount, periodicity, isFixed: true, isCreditCard: false, isAntExpense: false,
@@ -59,7 +61,10 @@ const renderBudget = () => {
 };
 
 describe('BudgetScreen', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    await resetOutboxForTests();
+  });
 
   it('shows the skeleton while loading', () => {
     mockGet.mockImplementation(() => new Promise(() => {}));
@@ -175,6 +180,14 @@ describe('BudgetScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('CategoryDetail', { categoryId: 'c2' });
   });
 
+  it('lists the budget lines saved without a connection as pending', async () => {
+    mockGet.mockResolvedValue({ data: [budget()] });
+    await enqueue({ id: 'q1', userId: 'u1', kind: 'budget-expense', url: '/x', body: { id: 'q1' }, label: 'Cine pendiente' });
+    renderBudget();
+    expect(await screen.findByText('Cine pendiente')).toBeTruthy();
+    expect(screen.getByText('Pendiente')).toBeTruthy();
+  });
+
   it('validates the new category name without calling the API', async () => {
     mockGet.mockResolvedValue({ data: [budget()] });
     renderBudget();
@@ -193,7 +206,7 @@ describe('BudgetScreen', () => {
     fireEvent.press(screen.getByText('Nueva categoría'));
     fireEvent.changeText(screen.getByLabelText('Nombre de la categoría'), ' Transporte ');
     fireEvent.press(screen.getByText('Guardar'));
-    await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/budget/b1/categories', { name: 'Transporte' }));
+    await waitFor(() => expect(mockPost).toHaveBeenCalledWith('/budget/b1/categories', { name: 'Transporte', id: expect.any(String) }));
     await waitFor(() => {
       expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['budget'] });
       expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['summary'] });
