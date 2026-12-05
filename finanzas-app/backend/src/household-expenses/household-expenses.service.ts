@@ -6,6 +6,7 @@ import { PurchaseList } from '../database/entities/purchase-list.entity';
 import { PurchaseItem } from '../database/entities/purchase-item.entity';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
 import { todayInAppTimezone } from '../common/dates';
+import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { BudgetService } from '../budget/budget.service';
 
 const CATEGORIES = Object.values(HouseholdCategory);
@@ -88,7 +89,15 @@ export class HouseholdExpensesService {
     };
   }
 
+  private async loadOwned(id: string) {
+    const row = await this.repo.findOne({ where: { id }, relations: { house: true } });
+    return row ? { row, ownerHouseId: row.house?.id ?? null } : null;
+  }
+
   async create(dto: any, houseId: string) {
+    // A retried send of the same client id returns the outing already stored instead of duplicating it.
+    const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwned(id));
+    if (existing) return { ...this.toFrontend(existing), budgetWarning: await this.outingsWarning(existing, houseId) };
     const { monto, moneda } = this.normalizeAmount(dto);
     const { rate } = await this.houseCurrenciesService.resolveRateToLocal(
       houseId,
@@ -97,6 +106,7 @@ export class HouseholdExpensesService {
     );
 
     const expense = this.repo.create({
+      ...(dto.id ? { id: dto.id } : {}),
       date:          dto.fecha,
       description:   dto.descripcion,
       category:      dto.categoria ?? HouseholdCategory.SALIDAS,
@@ -109,7 +119,10 @@ export class HouseholdExpensesService {
       month:         dto.mes,
       house:         { id: houseId } as any,
     });
-    const saved = await this.repo.save(expense);
+    const saved = await saveOrReuse(
+      () => this.repo.save(expense),
+      async () => (dto.id ? (await this.loadOwned(dto.id))?.row ?? null : null),
+    );
     return { ...this.toFrontend(saved), budgetWarning: await this.outingsWarning(saved, houseId) };
   }
 

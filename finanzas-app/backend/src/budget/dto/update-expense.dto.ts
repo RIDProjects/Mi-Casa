@@ -1,4 +1,4 @@
-import { PartialType } from '@nestjs/swagger';
+import { OmitType, PartialType } from '@nestjs/swagger';
 import { AddExpenseDto } from './add-expense.dto';
 
-export class UpdateExpenseDto extends PartialType(AddExpenseDto) {}
+export class UpdateExpenseDto extends PartialType(OmitType(AddExpenseDto, ['id'] as const)) {}
