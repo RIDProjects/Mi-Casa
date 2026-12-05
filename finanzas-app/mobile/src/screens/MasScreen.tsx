@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
@@ -14,6 +15,7 @@ import { netWorthService } from '../services/netWorth.service';
 import { emergencyFundService } from '../services/emergencyFund.service';
 import { summaryService } from '../services/summary.service';
 import { useMoney } from '../hooks/useMoney';
+import { loadOutbox, useOutbox } from '../offline/outbox';
 
 type Nav = NativeStackNavigationProp<MasStackParamList & RootStackParamList>;
 type Destination = keyof (MasStackParamList & RootStackParamList);
@@ -63,7 +65,10 @@ export const MAS_GROUPS: Group[] = [
   },
   {
     title: 'Cuenta',
-    entries: [{ label: 'Perfil y ajustes', hint: 'Apariencia, privacidad y sesión', icon: 'person-outline', to: 'Perfil' }],
+    entries: [
+      { label: 'Sincronización', hint: 'Lo guardado sin conexión', icon: 'sync-outline', to: 'Sincronizacion' },
+      { label: 'Perfil y ajustes', hint: 'Apariencia, privacidad y sesión', icon: 'person-outline', to: 'Perfil' },
+    ],
   },
 ];
 
@@ -128,6 +133,12 @@ export default function MasScreen() {
   const styles = useThemedStyles(createStyles);
 
   const live = useLiveValues((module) => hasModule(user, module));
+  const outbox = useOutbox();
+  useEffect(() => {
+    void loadOutbox();
+  }, []);
+  const pendingCount = outbox.filter((op) => op.userId === user?.id).length;
+  if (pendingCount > 0) live.Sincronizacion = `${pendingCount} pendiente${pendingCount === 1 ? '' : 's'}`;
 
   const visibleGroups = MAS_GROUPS.map((group) => ({
     ...group,

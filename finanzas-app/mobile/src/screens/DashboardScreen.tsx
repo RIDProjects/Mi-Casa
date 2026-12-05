@@ -1,3 +1,4 @@
+import PendingSyncBanner from '../components/PendingSyncBanner';
 import { useScreenPolling } from '../hooks/useScreenPolling';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
@@ -292,6 +293,10 @@ export default function DashboardScreen() {
           </Pressable>
         </View>
       </Reveal>
+
+      <PendingSyncBanner
+        onPress={() => (navigation.navigate as (screen: string, params: object) => void)('Mas', { screen: 'Sincronizacion' })}
+      />
 
       {isLoading && <SkeletonBlocks />}
 
