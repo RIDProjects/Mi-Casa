@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 import { Debt, DebtType } from '../database/entities/debt.entity';
 import { DebtPayment } from '../database/entities/debt-payment.entity';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
@@ -184,7 +184,7 @@ export class DebtsService {
   async addPayment(debtId: string, houseId: string, dto: { id?: string; amount: number; note?: string }) {
     const amount = Math.round(Number(dto.amount) * 100) / 100;
     if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('El abono debe ser mayor a cero');
-    const storedAbono = async (m: { findOne: Function }) => {
+    const storedAbono = async (m: EntityManager) => {
       if (!dto.id) return null;
       return (await m.findOne(DebtPayment, { where: { id: dto.id }, relations: { debt: { house: true } } })) as DebtPayment | null;
     };
