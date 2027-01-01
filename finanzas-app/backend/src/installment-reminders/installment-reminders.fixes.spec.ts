@@ -7,6 +7,15 @@ import {
   InstallmentConfirmation,
   ObligationType,
 } from '../database/entities/installment-confirmation.entity';
+import { CuotasService } from '../cuotas/cuotas.service';
+import { LoansService } from '../loans/loans.service';
+import { CreditCardsService } from '../credit-cards/credit-cards.service';
+import { DebtsService } from '../debts/debts.service';
+import { Cuota } from '../database/entities/cuota.entity';
+import { Loan } from '../database/entities/loan.entity';
+import { CreditCard } from '../database/entities/credit-card.entity';
+import { Debt } from '../database/entities/debt.entity';
+import { DebtPayment } from '../database/entities/debt-payment.entity';
 
 // 2026-04-15 10:00 in America/Havana (UTC-4 in April).
 const APR_15 = new Date('2026-04-15T14:00:00Z');
@@ -266,7 +275,6 @@ describe('S13 verifier fixes: still due re-check (defect 4)', () => {
 
   it('cuota is due for month only while paidInstallments has not advanced past that month', async () => {
     const repo: any = { findOne: jest.fn() };
-    const { CuotasService } = require('../cuotas/cuotas.service');
     const service = new CuotasService(repo);
     repo.findOne.mockResolvedValue({ id: 'q1', startDate: '2026-01-15', paidInstallments: 3, totalInstallments: 6 });
     expect(await (service as any).isDueForMonth('q1', 'h1', '2026-04')).toBe(true);
@@ -410,12 +418,6 @@ describe('S13 verifier fixes: daily job recovery and due dates (defects 5, 6, 7,
 
 describe('S13 verifier fixes: obligation transactional variants and due checks (triangulation)', () => {
   it('cuota payInstallment and loan/card registerPayment use the passed EntityManager', async () => {
-    const { CuotasService } = require('../cuotas/cuotas.service');
-    const { LoansService } = require('../loans/loans.service');
-    const { CreditCardsService } = require('../credit-cards/credit-cards.service');
-    const { Cuota } = require('../database/entities/cuota.entity');
-    const { Loan } = require('../database/entities/loan.entity');
-    const { CreditCard } = require('../database/entities/credit-card.entity');
     const manager: any = {
       findOne: jest.fn(),
       save: jest.fn(async (_entity: any, row: any) => row),
@@ -446,10 +448,6 @@ describe('S13 verifier fixes: obligation transactional variants and due checks (
   });
 
   it('loan, card and debt due checks reflect remaining balance/status', async () => {
-    const { LoansService } = require('../loans/loans.service');
-    const { CreditCardsService } = require('../credit-cards/credit-cards.service');
-    const { DebtsService } = require('../debts/debts.service');
-
     const loanRepo: any = { findOne: jest.fn() };
     const loanService = new LoansService(loanRepo);
     loanRepo.findOne.mockResolvedValue({ id: 'l1', currentDebt: 0 });
@@ -479,9 +477,6 @@ describe('S13 verifier fixes: obligation transactional variants and due checks (
   });
 
   it('debt registerFixedPayment with a manager joins that transaction instead of opening a nested one', async () => {
-    const { DebtsService } = require('../debts/debts.service');
-    const { Debt } = require('../database/entities/debt.entity');
-    const { DebtPayment } = require('../database/entities/debt-payment.entity');
     const debt: any = { id: 'd1', amount: 500, isPaid: false, house: { id: 'h1' } };
     const manager: any = {
       findOne: jest.fn(async (entity: any) => (entity === Debt ? debt : null)),
