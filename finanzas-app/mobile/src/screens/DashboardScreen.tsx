@@ -227,12 +227,15 @@ export default function DashboardScreen() {
   const balance = summary?.balance ?? (totalIngresos - totalGastos);
   const emergencyFund = summary?.emergencyFund ?? 0;
 
-  // Hero shows real money left this month when the backend provides it;
-  // falls back to the planned budget surplus for older/cached responses.
+  // This month's performance (hero, cards, ring, advisory) uses the real month
+  // block when the backend provides it; planned budget totals are only a
+  // fallback for older/cached responses and are labeled as plan.
   const hasMonthBlock = summary?.monthRemaining != null;
-  const heroAmount = hasMonthBlock ? summary!.monthRemaining! : balance;
   const monthIncome = summary?.monthIncome;
   const monthSpent = summary?.monthSpent;
+  const heroAmount = hasMonthBlock ? summary!.monthRemaining! : balance;
+  const performanceIncome = hasMonthBlock ? (monthIncome ?? 0) : totalIngresos;
+  const performanceSpent = hasMonthBlock ? (monthSpent ?? 0) : totalGastos;
   const heroSavingsRate = hasMonthBlock
     ? (monthIncome && monthIncome > 0 ? (heroAmount / monthIncome) * 100 : undefined)
     : summary?.savingsRate;
@@ -242,31 +245,35 @@ export default function DashboardScreen() {
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const activeCuotas = cuotas.filter((c) => c.paidInstallments < c.totalInstallments);
 
-  const usedRatio = totalIngresos > 0 ? totalGastos / totalIngresos : 0;
+  const usedRatio = performanceIncome > 0 ? performanceSpent / performanceIncome : 0;
   const usedPct = Math.min(100, Math.round(usedRatio * 100));
-  const ringTone: Tone = totalGastos > totalIngresos ? 'danger' : usedRatio > 0.8 ? 'warn' : 'ok';
-  // The hero ring/savings rate describe this month, so use the real month
-  // numbers when available (planned values stay on the cards below).
-  const heroUsedRatio = hasMonthBlock && monthIncome && monthIncome > 0
-    ? (monthSpent ?? 0) / monthIncome
-    : usedRatio;
-  const heroUsedPct = Math.min(100, Math.round(heroUsedRatio * 100));
+  const heroUsedRatio = usedRatio;
+  const heroUsedPct = usedPct;
 
+  const isPlanFallback = !hasMonthBlock;
   let advisoryTone: Tone = 'ok';
   let advisoryIcon: keyof typeof Ionicons.glyphMap = 'checkmark-circle-outline';
-  let advisoryText = 'Vas por buen camino: tus gastos están bajo control este mes.';
-  if (totalIngresos <= 0 && totalGastos <= 0) {
+  let advisoryText = isPlanFallback
+    ? 'Según tu presupuesto, tus gastos están bajo control.'
+    : 'Vas por buen camino: tus gastos están bajo control este mes.';
+  if (performanceIncome <= 0 && performanceSpent <= 0) {
     advisoryTone = 'info';
     advisoryIcon = 'information-circle-outline';
-    advisoryText = 'Aún no hay movimientos este mes. Registra tus ingresos y gastos para ver tu panorama.';
-  } else if (balance < 0) {
+    advisoryText = isPlanFallback
+      ? 'Aún no hay movimientos en tu presupuesto. Registra tus ingresos y gastos para ver tu panorama.'
+      : 'Aún no hay movimientos este mes. Registra tus ingresos y gastos para ver tu panorama.';
+  } else if (heroAmount < 0) {
     advisoryTone = 'danger';
     advisoryIcon = 'alert-circle-outline';
-    advisoryText = 'Estás gastando más de lo que ingresas este mes.';
+    advisoryText = isPlanFallback
+      ? 'Según tu presupuesto, estás gastando más de lo que ingresas.'
+      : 'Estás gastando más de lo que ingresas este mes.';
   } else if (usedRatio > 0.8) {
     advisoryTone = 'warn';
     advisoryIcon = 'warning-outline';
-    advisoryText = 'Ya usaste más del 80% de tus ingresos del mes.';
+    advisoryText = isPlanFallback
+      ? 'Según tu presupuesto, ya usaste más del 80% de tus ingresos del mes.'
+      : 'Ya usaste más del 80% de tus ingresos del mes.';
   }
 
   const showSummary = !isLoading && !isError;
@@ -374,8 +381,8 @@ export default function DashboardScreen() {
 
           <Reveal index={3} style={{ gap: 12 }}>
             <View style={styles.row}>
-              <StatCard title="Ingresos" value={fmt(totalIngresos)} icon="trending-up-outline" tone="ok" />
-              <StatCard title="Gastos" value={fmt(totalGastos)} icon="trending-down-outline" tone="danger" />
+              <StatCard title={hasMonthBlock ? 'Ingresos' : 'Ingresos (plan)'} value={fmt(performanceIncome)} icon="trending-up-outline" tone="ok" />
+              <StatCard title={hasMonthBlock ? 'Gastos' : 'Gastos (plan)'} value={fmt(performanceSpent)} icon="trending-down-outline" tone="danger" />
             </View>
           </Reveal>
         </>
@@ -504,22 +511,22 @@ export default function DashboardScreen() {
         </Reveal>
       )}
 
-      {showSummary && totalIngresos > 0 && (
+      {showSummary && performanceIncome > 0 && (
         <Reveal index={7}>
           <Card>
             <View style={styles.progressHeader}>
-              <Text style={styles.progressLabel}>Ingresos vs Gastos</Text>
+              <Text style={styles.progressLabel}>Ingresos vs Gastos{hasMonthBlock ? '' : ' (plan)'}</Text>
               <Text style={styles.progressPercent}>{usedPct}% usado</Text>
             </View>
-            <ProgressBar value={usedRatio} tone={totalGastos > totalIngresos ? 'danger' : 'info'} />
+            <ProgressBar value={usedRatio} tone={performanceSpent > performanceIncome ? 'danger' : 'info'} />
             <View style={styles.progressLegend}>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: colors.okInk }]} />
-                <Text style={styles.legendText}>Ingresos: {fmt(totalIngresos)}</Text>
+                <Text style={styles.legendText}>Ingresos: {fmt(performanceIncome)}</Text>
               </View>
               <View style={styles.legendItem}>
                 <View style={[styles.legendDot, { backgroundColor: colors.dangerInk }]} />
-                <Text style={styles.legendText}>Gastos: {fmt(totalGastos)}</Text>
+                <Text style={styles.legendText}>Gastos: {fmt(performanceSpent)}</Text>
               </View>
             </View>
           </Card>

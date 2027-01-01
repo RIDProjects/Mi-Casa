@@ -7,8 +7,7 @@ import { BarChart2, Printer } from 'lucide-react';
 import { fmt, MONTH_NAMES } from '../lib/format';
 import { useVisibleMonth } from '../hooks/useVisibleMonth';
 import { formatAxisMoney, CHART_GRID_STROKE, CHART_TICK, CHART_TOOLTIP, CHART_TOOLTIP_LABEL, CHART_TOOLTIP_ITEM, CHART_CURSOR, CHART_COLORS } from '../lib/chart';
-
-const ANT_THRESHOLD = 500;
+import { ANT_THRESHOLD, buildAntExpensesTrend, summarizeAntTransactions } from '../lib/analytics';
 
 export default function AnalyticsPage() {
   const { year: currentYear, month: currentMonth } = useVisibleMonth();
@@ -115,20 +114,10 @@ export default function AnalyticsPage() {
       .slice(0, 5);
   }, [currentTxData]);
 
-  const antExpensesData = useMemo(() => {
-    return last12Months.map((m, i) => {
-      const antTotal = currentTxData
-        .filter((t: any) => t.tipo === 'gasto' && Number(t.monto) <= ANT_THRESHOLD)
-        .reduce((s: number, t: any) => s + Number(t.monto), 0);
-      const d = monthlyResults[i].data as any;
-      const totalGastos = d?.totalExpenses ?? 0;
-      const antEstimated = totalGastos > 0 ? totalGastos * 0.15 : 0;
-      return {
-        name: MONTH_NAMES[m.month - 1].slice(0, 3),
-        Hormiga: i === last12Months.length - 1 ? antTotal || antEstimated : antEstimated,
-      };
-    });
-  }, [last12Months, monthlyResults, currentTxData]);
+  const antExpensesData = useMemo(
+    () => buildAntExpensesTrend(last12Months, currentTxData, MONTH_NAMES, ANT_THRESHOLD),
+    [last12Months, currentTxData],
+  );
 
   const currentMonthIndex = currentMonth;
   const prevMonthData = chartData[chartData.length - 2];
@@ -146,11 +135,10 @@ export default function AnalyticsPage() {
         .reduce((a, b) => ((a.Ingresos - a.Gastos) > (b.Ingresos - b.Gastos) ? a : b))
     : null;
 
-  const antCurrentMonth = currentTxData
-    .filter((t: any) => t.tipo === 'gasto' && Number(t.monto) <= ANT_THRESHOLD)
-    .reduce((s: number, t: any) => s + Number(t.monto), 0);
-
-  const antCount = currentTxData.filter((t: any) => t.tipo === 'gasto' && Number(t.monto) <= ANT_THRESHOLD).length;
+  const { total: antCurrentMonth, count: antCount } = useMemo(
+    () => summarizeAntTransactions(currentTxData, ANT_THRESHOLD),
+    [currentTxData],
+  );
 
   return (
     <Layout>
@@ -304,8 +292,8 @@ export default function AnalyticsPage() {
               <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} vertical={false} />
               <XAxis dataKey="name" tick={{ ...CHART_TICK, fontSize: 10 }} axisLine={false} tickLine={false} />
               <YAxis tick={{ ...CHART_TICK, fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={(v: number) => formatAxisMoney(v)} width={44} />
-              <Tooltip contentStyle={CHART_TOOLTIP} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} cursor={CHART_CURSOR} formatter={(v: number) => [`$${fmt(v)}`, 'Gastos hormiga']} />
-              <Line animationDuration={1200} animationEasing="ease-out" type="monotone" dataKey="Hormiga" stroke={CHART_COLORS.ant} strokeWidth={2} dot={{ r: 3 }} />
+              <Tooltip contentStyle={CHART_TOOLTIP} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} cursor={CHART_CURSOR} formatter={(v: any) => [v == null ? '—' : `$${fmt(v)}`, 'Gastos hormiga']} />
+              <Line animationDuration={1200} animationEasing="ease-out" type="monotone" dataKey="Hormiga" stroke={CHART_COLORS.ant} strokeWidth={2} dot={{ r: 3 }} connectNulls={false} />
             </LineChart>
           </ResponsiveContainer>
         )}

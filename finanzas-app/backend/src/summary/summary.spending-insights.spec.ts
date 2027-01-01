@@ -8,11 +8,14 @@ import { SummaryService } from './summary.service';
 describe('SummaryService.getSpendingInsights — clamped window and covered-month divisor', () => {
   afterEach(() => jest.useRealTimers());
 
-  function build(transactions: any[]) {
+  function build(transactions: any[], emergencyFund: any = {}) {
     const transactionsService = {
       findByRange: jest.fn().mockResolvedValue(transactions),
     } as any;
-    const emergencyFundService = { findAll: jest.fn().mockResolvedValue([]) } as any;
+    const emergencyFundService = {
+      findAll: jest.fn().mockResolvedValue(emergencyFund.funds ?? []),
+      getLatest: jest.fn().mockResolvedValue(emergencyFund.latest ?? null),
+    } as any;
     const none = {} as any;
     const service = new SummaryService(
       none,
@@ -28,7 +31,7 @@ describe('SummaryService.getSpendingInsights — clamped window and covered-mont
       none,
       none,
     );
-    return { service, transactionsService };
+    return { service, transactionsService, emergencyFundService };
   }
 
   // 2026-08-31T15:00Z is Aug 31 11:00 in Havana.
@@ -73,4 +76,21 @@ describe('SummaryService.getSpendingInsights — clamped window and covered-mont
     expect(result.monthlyAverageExpenses).toBe(0);
     expect(result.monthlyAverageIncome).toBe(0);
   });
+
+  it('uses the emergency fund current balance, not its target (optimalFund) for months covered (S10)', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-03-15T15:00:00Z'));
+    const { service } = build(
+      [{ type: 'gasto', amount: 1000, date: '2026-02-10', category: 'Taxi' }],
+      {
+        funds: [{ calculations: { optimalFund: 6000 } }],
+        latest: { currentBalance: 2000 },
+      },
+    );
+
+    const result = await service.getSpendingInsights('house-1');
+
+    // 2000 current balance / 1000 average monthly expenses = 2 months (not 6000/1000 = 6).
+    expect(result.monthsOfEmergencyFund).toBe(2);
+  });
+
 });

@@ -32,7 +32,9 @@ export function toMonthlySummary(raw: any): MonthlySummary {
     totalGastos,
     balance,
     emergencyFund: num(raw?.emergencyFund?.current),
-    savingsRate: totalIngresos > 0 ? (balance / totalIngresos) * 100 : undefined,
+    savingsRate: hasMonth
+      ? ((monthIncome ?? 0) > 0 ? ((monthRemaining ?? 0) / (monthIncome ?? 0)) * 100 : undefined)
+      : totalIngresos > 0 ? (balance / totalIngresos) * 100 : undefined,
     currency: raw?.localCurrency || undefined,
     monthIncome,
     monthSpent,
