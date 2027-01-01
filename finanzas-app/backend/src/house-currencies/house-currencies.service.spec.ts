@@ -485,14 +485,33 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
         return [];
       }),
     };
-    dataSource = { transaction: jest.fn(async (cb: any) => cb(manager)) };
+    dataSource = {
+      transaction: jest.fn(async (cb: any) => {
+        const savedLen = savedRates.length;
+        const ratesLen = rates.length;
+        const rowLen = rowUpdates.length;
+        const curLen = currencyUpdates.length;
+        const prevLocal = localCurrencyId;
+        try {
+          return await cb(manager);
+        } catch (error) {
+          // Simulate the DB rolling the whole transaction back on any error.
+          savedRates.length = savedLen;
+          rates.length = ratesLen;
+          rowUpdates.length = rowLen;
+          currencyUpdates.length = curLen;
+          localCurrencyId = prevLocal;
+          throw error;
+        }
+      }),
+    };
     repo = { findOne: jest.fn() } as unknown as jest.Mocked<Repository<HouseCurrency>>;
     service = new HouseCurrenciesService(repo, {} as any, dataSource as any);
     (service as any).logger = { log: jest.fn(), warn: jest.fn(), error: jest.fn() };
   });
 
   describe('converts every table with the rate of its own date', () => {
-    it('transactions: local amount with the record date rate; foreign amounts keep original and currency; exchangeRate recomputed to the new local', async () => {
+    it('transactions: local amount with the record date rate; local rows keep their original snapshot; foreign amounts keep original and currency; exchangeRate recomputed to the new local', async () => {
       seedRates();
       tables.transactions = [
         { id: 't-local', rec_date: BETWEEN, amount: '1000.00', originalAmount: null, currencyCode: null, exchangeRate: null },
@@ -502,17 +521,83 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
 
       await service.setLocal(HOUSE_ID, 'u');
 
-      expect(updateFor('transactions', 't-local')!.values).toEqual({ amount: 2 }); // 1000 * 0.002
+      const local = updateFor('transactions', 't-local')!.values;
+      expect(local).toEqual({
+        amount: 2, // 1000 * 0.002
+        originalAmount: 1000,
+        currencyCode: 'CUP',
+        exchangeRate: 0.002,
+      });
       const eur = updateFor('transactions', 't-eur')!.values;
       expect(eur.amount).toBeCloseTo(11, 6); // 5500 * 0.002
       expect(eur.exchangeRate).toBeCloseTo(1.1, 9); // 550 * 0.002 USD per EUR
       expect(eur.originalAmount).toBeUndefined();
       expect(eur.currencyCode).toBeUndefined();
       const usd = updateFor('transactions', 't-usd')!.values;
-      expect(usd.amount).toBe(10);
-      expect(usd.exchangeRate).toBe(1);
-      expect(usd.originalAmount).toBeUndefined();
-      expect(usd.currencyCode).toBeUndefined();
+      expect(usd).toEqual({ amount: 10, originalAmount: null, currencyCode: null, exchangeRate: null });
+    });
+
+    it('transactions: tiny local amount survives CUP→USD→CUP exactly (round trip via originalAmount)', async () => {
+      seedRates();
+      tables.transactions = [
+        { id: 't-tiny', rec_date: BETWEEN, amount: '0.01', originalAmount: null, currencyCode: null, exchangeRate: null },
+      ];
+
+      await service.setLocal(HOUSE_ID, 'u');
+
+      expect(updateFor('transactions', 't-tiny')!.values).toEqual({
+        amount: 0,
+        originalAmount: 0.01,
+        currencyCode: 'CUP',
+        exchangeRate: 0.002,
+      });
+
+      // Simulate the stored row after the first switch and switch back USD→CUP.
+      rowUpdates.length = 0;
+      localCurrencyId = 'u';
+      tables.transactions = [
+        { id: 't-tiny', rec_date: BETWEEN, amount: '0.00', originalAmount: '0.01', currencyCode: 'CUP', exchangeRate: '0.002000000000' },
+      ];
+
+      await service.setLocal(HOUSE_ID, 'c');
+
+      expect(updateFor('transactions', 't-tiny')!.values).toEqual({
+        amount: 0.01,
+        originalAmount: null,
+        currencyCode: null,
+        exchangeRate: null,
+      });
+    });
+
+    it('transactions: local 333.33 restores exactly after CUP→USD→CUP even with a rounded local amount in between', async () => {
+      seedRates();
+      tables.transactions = [
+        { id: 't-333', rec_date: BETWEEN, amount: '333.33', originalAmount: null, currencyCode: null, exchangeRate: null },
+      ];
+
+      await service.setLocal(HOUSE_ID, 'u');
+
+      expect(updateFor('transactions', 't-333')!.values).toEqual({
+        amount: 0.67, // 333.33 * 0.002
+        originalAmount: 333.33,
+        currencyCode: 'CUP',
+        exchangeRate: 0.002,
+      });
+
+      rowUpdates.length = 0;
+      localCurrencyId = 'u';
+      tables.transactions = [
+        { id: 't-333', rec_date: BETWEEN, amount: '0.67', originalAmount: '333.33', currencyCode: 'CUP', exchangeRate: '0.002000000000' },
+      ];
+
+      await service.setLocal(HOUSE_ID, 'c');
+
+      expect(updateFor('transactions', 't-333')!.values).toEqual({
+        amount: 333.33,
+        originalAmount: null,
+        currencyCode: null,
+        exchangeRate: null,
+      });
     });
 
     it('household_expenses: amountLocal and exchangeRate converted with the record date; amount in its own currency unchanged', async () => {
@@ -660,18 +745,27 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
       expect(updateFor('assets', 'a1')!.values.value).toBeCloseTo(2.5, 6);
     });
 
-    it('investments: only the ones in the old local currency are converted and relabelled; foreign ones stay', async () => {
+    it('investments keep their explicit currency on every local-currency switch (a USD investment stays USD 50)', async () => {
       seedRates();
       tables.investments = [
         { id: 'i-cup', amount: '1000.00', currency: 'CUP' },
         { id: 'i-eur', amount: '100.00', currency: 'EUR' },
+        { id: 'i-usd', amount: '50.00', currency: 'USD' },
       ];
 
-      await service.setLocal(HOUSE_ID, 'u');
+      await service.setLocal(HOUSE_ID, 'u'); // CUP → USD
 
-      const cup = updateFor('investments', 'i-cup')!.values;
-      expect(cup.amount).toBeCloseTo(2.5, 6);
-      expect(cup.currency).toBe('USD');
+      expect(updateFor('investments', 'i-cup')).toBeUndefined();
+      expect(updateFor('investments', 'i-eur')).toBeUndefined();
+      expect(updateFor('investments', 'i-usd')).toBeUndefined();
+
+      // Switch back USD → CUP: the USD investment must still be USD 50.
+      rowUpdates.length = 0;
+      localCurrencyId = 'u';
+      await service.setLocal(HOUSE_ID, 'c');
+
+      expect(updateFor('investments', 'i-usd')).toBeUndefined();
+      expect(updateFor('investments', 'i-cup')).toBeUndefined();
       expect(updateFor('investments', 'i-eur')).toBeUndefined();
     });
 
@@ -689,17 +783,19 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
       expect(v.netWorth).toBeCloseTo(1, 6);
     });
 
-    it('installment_confirmations: amount_local converted with the reminder date (createdAt)', async () => {
+    it('installment_confirmations: pending uses today (same as obligation balance); confirmed/dismissed keep the reminder date', async () => {
       seedRates();
       tables.installment_confirmations = [
         { id: 'ic1', rec_date: BETWEEN, amount_local: '1000.00', status: 'pending' },
-        { id: 'ic2', rec_date: AFTER_MID, amount_local: '1000.00', status: 'confirmed' },
+        { id: 'ic2', rec_date: BETWEEN, amount_local: '1000.00', status: 'confirmed' },
+        { id: 'ic3', rec_date: BETWEEN, amount_local: '1000.00', status: 'dismissed' },
       ];
 
       await service.setLocal(HOUSE_ID, 'u');
 
-      expect(updateFor('installment_confirmations', 'ic1')!.values.amount_local).toBeCloseTo(2, 6);
-      expect(updateFor('installment_confirmations', 'ic2')!.values.amount_local).toBeCloseTo(2.5, 6);
+      expect(updateFor('installment_confirmations', 'ic1')!.values.amount_local).toBeCloseTo(2.5, 6);
+      expect(updateFor('installment_confirmations', 'ic2')!.values.amount_local).toBeCloseTo(2, 6);
+      expect(updateFor('installment_confirmations', 'ic3')!.values.amount_local).toBeCloseTo(2, 6);
     });
 
     it('recurring_transactions (today): amount', async () => {
@@ -862,6 +958,52 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
       expect(localCurrencyId).toBe('u');
     });
 
+    it('caps the missing-rates message to the first 10 entries plus "y N más"', async () => {
+      tables.transactions = Array.from({ length: 12 }, (_, i) => ({
+        id: `t-miss-${i}`,
+        rec_date: shiftDate(BETWEEN, -i),
+        amount: '1000.00',
+        originalAmount: null,
+        currencyCode: null,
+        exchangeRate: null,
+      }));
+
+      let message = '';
+      try {
+        await service.setLocal(HOUSE_ID, 'u');
+      } catch (e: any) {
+        message = e.message;
+      }
+
+      expect(message).toContain('y 2 más');
+      expect((message.match(/movimientos \(/g) ?? []).length).toBe(10);
+      expect(rowUpdates).toHaveLength(0);
+      expect(currencyUpdates).toHaveLength(0);
+      expect(localCurrencyId).toBe('c');
+    });
+
+    it('numeric overflow (numeric(12,2)) throws a Spanish 400 and rolls back all writes', async () => {
+      localCurrencyId = 'u'; // old local USD, new local CUP
+      rates.push({ fromCurrency: 'USD', toCurrency: 'CUP', rate: 250, date: EARLY });
+      tables.debts = [
+        { id: 'd-big', amount: '100000000.00', minimumPayment: null, monthlyPayment: null },
+      ];
+
+      let error: any;
+      try {
+        await service.setLocal(HOUSE_ID, 'c');
+      } catch (e) {
+        error = e;
+      }
+
+      expect(error).toBeInstanceOf(BadRequestException);
+      expect(error.message).toContain('El importe convertido es demasiado grande');
+      expect(rowUpdates).toHaveLength(0);
+      expect(savedRates).toHaveLength(0);
+      expect(currencyUpdates).toHaveLength(0);
+      expect(localCurrencyId).toBe('u');
+    });
+
     it('needs no rate for rows that stay in a foreign currency or are already in the new local', async () => {
       tables.investments = [{ id: 'i-eur', amount: '100.00', currency: 'EUR' }];
       tables.purchase_items = [
@@ -937,6 +1079,43 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
       expect(localIdx).toBeGreaterThan(lockIdx);
     });
 
+    it('flips isLocal before locking rows, and locks every converted table with SELECT ... FOR UPDATE in a fixed order', async () => {
+      await service.setLocal(HOUSE_ID, 'u');
+
+      const selectSql = manager.query.mock.calls
+        .map(([sql]) => String(sql))
+        .filter((sql) => /^\s*SELECT\b/i.test(sql));
+      expect(selectSql.length).toBeGreaterThan(0);
+      for (const sql of selectSql) {
+        expect(sql).toMatch(/\bFOR UPDATE\b/);
+      }
+      const tablesInOrder = selectSql.map((sql) => /\bFROM\s+"([a-z_]+)"/i.exec(sql)?.[1]);
+      expect(tablesInOrder).toEqual([
+        'transactions',
+        'household_expenses',
+        'purchase_items',
+        'debts',
+        'debt_payments',
+        'credit_cards',
+        'loans',
+        'cuotas',
+        'savings_goals',
+        'emergency_funds',
+        'expense_categories',
+        'assets',
+        'net_worth_snapshots',
+        'installment_confirmations',
+        'recurring_transactions',
+        'budget_expenses',
+        'income_sources',
+        'purchase_lists',
+      ]);
+      const firstSelectCall = manager.query.mock.invocationCallOrder.find((_, index) =>
+        /^\s*SELECT\b/i.test(String(manager.query.mock.calls[index][0])),
+      );
+      expect(manager.update.mock.invocationCallOrder[0]).toBeLessThan(firstSelectCall!);
+    });
+
     it('throws NotFound when the house does not exist', async () => {
       manager.findOne.mockResolvedValueOnce(null);
 
@@ -998,5 +1177,87 @@ describe('HouseCurrenciesService.setLocal (S9: convert everything with the rate 
       const usdCup = savedRates.find((r) => r.fromCurrency === 'USD' && r.toCurrency === 'CUP');
       expect(Number(usdCup!.rate)).toBeCloseTo(400, 4);
     });
+
+    it('uses the newest date across direct and inverse (stale direct 0.01 vs newer inverse 250 -> 0.004) for balances and the saved rate', async () => {
+      rates.push({ fromCurrency: 'CUP', toCurrency: 'USD', rate: 0.01, date: EARLY });
+      rates.push({ fromCurrency: 'USD', toCurrency: 'CUP', rate: 250, date: MID });
+      tables.debts = [
+        { id: 'd1', amount: '4000.00', minimumPayment: null, monthlyPayment: null },
+      ];
+
+      await service.setLocal(HOUSE_ID, 'u');
+
+      expect(updateFor('debts', 'd1')!.values.amount).toBeCloseTo(16, 6); // 4000 / 250
+      const saved = savedRates.find((r) => r.fromCurrency === 'CUP' && r.toCurrency === 'USD');
+      expect(Number(saved!.rate)).toBeCloseTo(0.004, 12);
+      expect(saved!.date).toBe(TODAY);
+    });
+
+    it('uses the newest date (tie direct) and keeps a user rate already saved for the same pair and date', async () => {
+      rates.push({ fromCurrency: 'CUP', toCurrency: 'USD', rate: 0.01, date: EARLY });
+      rates.push({ fromCurrency: 'USD', toCurrency: 'CUP', rate: 250, date: MID });
+      const userRate = { fromCurrency: 'CUP', toCurrency: 'USD', rate: 0.0042, date: TODAY };
+      rates.push(userRate);
+      tables.debts = [
+        { id: 'd1', amount: '4000.00', minimumPayment: null, monthlyPayment: null },
+      ];
+
+      await service.setLocal(HOUSE_ID, 'u');
+
+      expect(updateFor('debts', 'd1')!.values.amount).toBeCloseTo(16.8, 6); // 4000 * 0.0042 (user's today rate)
+      expect(userRate.rate).toBe(0.0042);
+      expect(savedRates.find((r) => r.fromCurrency === 'CUP' && r.toCurrency === 'USD' && r.date === TODAY)).toBeUndefined();
+    });
+  });
+});
+
+describe('HouseCurrenciesService FOR SHARE local-currency lookup with a transaction manager', () => {
+  const HOUSE_ID = 'house-1';
+  const LOCAL = { id: 'cur-cup', currencyCode: 'CUP', isLocal: true, isActive: true };
+  const USD_CURRENCY = { id: 'cur-usd', currencyCode: 'USD', isLocal: false, isActive: true };
+
+  let service: HouseCurrenciesService;
+  let repo: jest.Mocked<Repository<HouseCurrency>>;
+  let ratesRepo: jest.Mocked<Repository<ExchangeRate>>;
+  let queryBuilder: { where: jest.Mock; andWhere: jest.Mock; orderBy: jest.Mock; getOne: jest.Mock };
+
+  beforeEach(() => {
+    queryBuilder = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getOne: jest.fn(),
+    };
+    repo = { findOne: jest.fn() } as unknown as jest.Mocked<Repository<HouseCurrency>>;
+    ratesRepo = {
+      findOne: jest.fn(),
+      createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
+    } as unknown as jest.Mocked<Repository<ExchangeRate>>;
+    service = new HouseCurrenciesService(repo, ratesRepo, {} as any);
+  });
+
+  it('takes a FOR SHARE (pessimistic_read) lock on the house currency row when called with a manager', async () => {
+    const findOne = jest.fn(async (entity: any, opts: any) => {
+      if (entity === HouseCurrency && opts?.where?.isLocal) return LOCAL;
+      if (entity === HouseCurrency && opts?.where?.currencyCode) return USD_CURRENCY;
+      return null;
+    });
+    const managerRateRepo = { createQueryBuilder: jest.fn().mockReturnValue(queryBuilder) };
+    const manager: any = {
+      findOne,
+      getRepository: jest.fn().mockReturnValue(managerRateRepo),
+    };
+    queryBuilder.getOne.mockResolvedValue({ rate: 380 });
+
+    const result = await (service.resolveRateToLocal as any)(HOUSE_ID, 'USD', '2026-01-15', manager);
+
+    expect(result).toEqual({ localCode: 'CUP', rate: 380 });
+    expect(findOne).toHaveBeenCalledWith(HouseCurrency, {
+      where: { house: { id: HOUSE_ID }, isLocal: true },
+      lock: { mode: 'pessimistic_read' },
+    });
+    expect(repo.findOne).not.toHaveBeenCalled();
+    expect(manager.getRepository).toHaveBeenCalledWith(ExchangeRate);
+    expect(managerRateRepo.createQueryBuilder).toHaveBeenCalledWith('er');
   });
 });
