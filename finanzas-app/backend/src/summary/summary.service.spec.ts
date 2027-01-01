@@ -59,6 +59,7 @@ describe('SummaryService.getSummary — household expenses via local snapshot', 
       investmentsService,
       houseCurrenciesService,
       householdExpensesService,
+      { sumConfirmedForMonth: jest.fn().mockResolvedValue(0) } as any,
     );
 
     return { service, householdExpensesService, creditCardsService };
@@ -103,6 +104,7 @@ describe('SummaryService.getUpcomingBills — app timezone calendar days', () =>
       none,
       none,
       { getActiveCuotas: jest.fn().mockResolvedValue(opts.cuotas ?? []) } as any,
+      none,
       none,
       none,
       none,
