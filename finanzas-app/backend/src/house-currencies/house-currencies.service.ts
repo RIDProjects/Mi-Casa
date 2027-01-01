@@ -326,6 +326,85 @@ export class HouseCurrenciesService {
     );
   }
 
+  /**
+   * Resolves the rate to convert `code` → the house local currency for a
+   * historical snapshot dated `onDate` (S7):
+   *   1. local currency (or no currency) → 1,
+   *   2. newest rate on/before `onDate` (direct, else inverse),
+   *   3. ONLY as a last resort, the earliest rate after `onDate` (flagged
+   *      in `usedLaterRate`) — never the newest overall rate,
+   *   4. null when the house has no local currency or no rate exists at all
+   *      (never fabricates a rate of 1).
+   */
+  async resolveSnapshotRate(
+    houseId: string,
+    code: string | null | undefined,
+    onDate: string,
+  ): Promise<{ localCode: string; rate: number; usedLaterRate: boolean } | null> {
+    const local = await this.getLocalCurrency(houseId);
+    if (!local) return null;
+    if (!code || code === local.currencyCode) {
+      return { localCode: local.currencyCode, rate: 1, usedLaterRate: false };
+    }
+
+    const directOnOrBefore = await this.findDatedRate(
+      houseId, code, local.currencyCode, onDate, 'onOrBefore',
+    );
+    if (directOnOrBefore) {
+      return { localCode: local.currencyCode, rate: Number(directOnOrBefore.rate), usedLaterRate: false };
+    }
+    const inverseOnOrBefore = await this.findDatedRate(
+      houseId, local.currencyCode, code, onDate, 'onOrBefore',
+    );
+    if (inverseOnOrBefore) {
+      return {
+        localCode: local.currencyCode,
+        rate: 1 / Number(inverseOnOrBefore.rate),
+        usedLaterRate: false,
+      };
+    }
+
+    const directAfter = await this.findDatedRate(
+      houseId, code, local.currencyCode, onDate, 'after',
+    );
+    if (directAfter) {
+      return { localCode: local.currencyCode, rate: Number(directAfter.rate), usedLaterRate: true };
+    }
+    const inverseAfter = await this.findDatedRate(
+      houseId, local.currencyCode, code, onDate, 'after',
+    );
+    if (inverseAfter) {
+      return {
+        localCode: local.currencyCode,
+        rate: 1 / Number(inverseAfter.rate),
+        usedLaterRate: true,
+      };
+    }
+    return null;
+  }
+
+  /** Newest rate with date <= onDate, or (last resort) earliest rate after onDate. */
+  private async findDatedRate(
+    houseId: string,
+    from: string,
+    to: string,
+    onDate: string,
+    mode: 'onOrBefore' | 'after',
+  ): Promise<ExchangeRate | null> {
+    const qb = this.ratesRepo
+      .createQueryBuilder('er')
+      .where('er.house_id = :houseId', { houseId })
+      .andWhere('er.fromCurrency = :from', { from })
+      .andWhere('er.toCurrency = :to', { to });
+    if (mode === 'onOrBefore') {
+      qb.andWhere('er.date <= :onDate', { onDate }).orderBy('er.date', 'DESC');
+    } else {
+      qb.andWhere('er.date > :onDate', { onDate }).orderBy('er.date', 'ASC');
+    }
+    const row = await qb.getOne();
+    return row && Number(row.rate) > 0 ? row : null;
+  }
+
   /** Newest rate with date <= onDate, else the newest rate overall. */
   private async findRateOnOrBefore(
     houseId: string,

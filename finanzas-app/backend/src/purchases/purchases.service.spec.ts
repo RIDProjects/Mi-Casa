@@ -62,6 +62,146 @@ describe('PurchasesService budget sync', () => {
   });
 });
 
+describe('PurchasesService frozen rate snapshots (S7)', () => {
+  const HOUSE = 'house-1';
+  const LIST = 'list-1';
+
+  function build(options: {
+    items?: any[];
+    storedItem?: any;
+    currentRates?: Record<string, number | null>;
+    snapshotRate?: { localCode: string; rate: number; usedLaterRate?: boolean } | null;
+  } = {}) {
+    let rates = options.currentRates ?? { CUP: 1, USD: 380 };
+    const listRepo: any = {
+      find: jest.fn(async () => [{ id: LIST, budget: 0, items: options.items ?? [] }]),
+      findOne: jest.fn(async () => ({ id: LIST, budget: 0, house: { id: HOUSE }, items: options.items ?? [] })),
+    };
+    const saved: any[] = [];
+    const itemRepo: any = {
+      create: jest.fn((x: any) => x),
+      save: jest.fn(async (x: any) => {
+        const row = { id: 'item-1', createdAt: new Date('2026-01-15T15:00:00Z'), ...x };
+        saved.push(row);
+        return row;
+      }),
+      findOne: jest.fn(),
+      createQueryBuilder: jest.fn(() => {
+        const qb: any = {
+          innerJoin: jest.fn(() => qb),
+          where: jest.fn(() => qb),
+          getOne: jest.fn(async () => options.storedItem),
+        };
+        return qb;
+      }),
+    };
+    const budgetService: any = { getShoppingBudget: jest.fn().mockResolvedValue(0) };
+    const currencies: any = {
+      getRates: jest.fn(async () => rates),
+      resolveSnapshotRate: jest.fn(async () =>
+        options.snapshotRate === undefined
+          ? { localCode: 'CUP', rate: 380, usedLaterRate: false }
+          : options.snapshotRate,
+      ),
+    };
+    const service = new PurchasesService(listRepo, itemRepo, budgetService, currencies);
+    return {
+      service,
+      itemRepo,
+      currencies,
+      saved,
+      setRates: (next: Record<string, number | null>) => { rates = next; },
+    };
+  }
+
+  it('stores amountLocal and exchangeRate on create using the rate for the item date', async () => {
+    const { service, itemRepo, currencies } = build();
+
+    await service.addItem(LIST, HOUSE, { name: 'Arroz', quantity: 2, unitPrice: 10, currency: 'USD' });
+
+    expect(currencies.resolveSnapshotRate).toHaveBeenCalledWith(
+      HOUSE, 'USD', expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    );
+    expect(itemRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ amountLocal: 7600, exchangeRate: 380 }),
+    );
+  });
+
+  it('stores rate 1 for local-currency items (local code or no currency)', async () => {
+    const { service, itemRepo, currencies } = build({
+      snapshotRate: { localCode: 'CUP', rate: 1, usedLaterRate: false },
+    });
+
+    await service.addItem(LIST, HOUSE, { name: 'Pan', quantity: 3, unitPrice: 50, currency: 'CUP' });
+    await service.addItem(LIST, HOUSE, { name: 'Agua', quantity: 1, unitPrice: 20 });
+
+    expect(currencies.resolveSnapshotRate).toHaveBeenCalledWith(HOUSE, 'CUP', expect.any(String));
+    expect(currencies.resolveSnapshotRate).toHaveBeenCalledWith(HOUSE, undefined, expect.any(String));
+    expect(itemRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ amountLocal: 150, exchangeRate: 1 }),
+    );
+    expect(itemRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ amountLocal: 20, exchangeRate: 1 }),
+    );
+  });
+
+  it('keeps the past month total unchanged when the latest rate changes later', async () => {
+    const { service, setRates, saved } = build({ items: [] });
+    await service.addItem(LIST, HOUSE, { name: 'Arroz', quantity: 2, unitPrice: 10, currency: 'USD' });
+
+    // Today's rate is updated after the purchase was recorded.
+    setRates({ CUP: 1, USD: 500 });
+    const list = { id: LIST, budget: 0, items: saved };
+    const summary = (service as any).calcSummary(list, await (service as any).getRates(HOUSE));
+
+    expect(summary.total).toBe(7600);
+  });
+
+  it('summary prefers the stored amountLocal over read-time conversion', async () => {
+    const service = build({
+      items: [{ quantity: 2, unitPrice: 10, currency: 'USD', amountLocal: 7600, exchangeRate: 380, status: 'pending' }],
+      currentRates: { CUP: 1, USD: 500 },
+    }).service;
+
+    const res: any = await service.findOneList(LIST, HOUSE);
+
+    expect(res.summary.total).toBe(7600);
+  });
+
+  it('update without amount/currency/date change keeps the stored snapshot', async () => {
+    const storedItem = {
+      id: 'item-1', name: 'Arroz', quantity: 2, unitPrice: 10, currency: 'USD',
+      amountLocal: 7600, exchangeRate: 380, createdAt: new Date('2026-01-15T15:00:00Z'), list: { id: LIST, house: { id: HOUSE } },
+    };
+    const { service, itemRepo, currencies } = build({ storedItem });
+
+    await service.updateItem('item-1', HOUSE, { name: 'Arroz integral' });
+
+    expect(currencies.resolveSnapshotRate).not.toHaveBeenCalled();
+    expect(itemRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ amountLocal: 7600, exchangeRate: 380, name: 'Arroz integral' }),
+    );
+  });
+
+  it('update recomputes the snapshot only when amount, currency or date changes', async () => {
+    const storedItem = {
+      id: 'item-1', name: 'Arroz', quantity: 2, unitPrice: 10, currency: 'USD',
+      amountLocal: 7600, exchangeRate: 380, createdAt: new Date('2026-01-15T15:00:00Z'), list: { id: LIST, house: { id: HOUSE } },
+    };
+    const { service, itemRepo, currencies } = build({
+      storedItem,
+      snapshotRate: { localCode: 'CUP', rate: 400, usedLaterRate: false },
+    });
+
+    await service.updateItem('item-1', HOUSE, { quantity: 3 });
+
+    expect(currencies.resolveSnapshotRate).toHaveBeenCalledWith(HOUSE, 'USD', '2026-01-15');
+    expect(itemRepo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ amountLocal: 12000, exchangeRate: 400 }),
+    );
+  });
+});
+
 describe('PurchasesService multi-currency summary', () => {
   const build = (items: any[], rates?: Record<string, number | null>) => {
     const listRepo: any = {
