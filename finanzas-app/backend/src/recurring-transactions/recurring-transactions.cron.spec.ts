@@ -100,10 +100,10 @@ describe('RecurringTransactionsCronService timezone config (S11)', () => {
     });
   });
 
-  it('takes the cron timeZone from APP_TIMEZONE', () => {
+  it('takes the cron timeZone from APP_TIMEZONE', async () => {
     process.env.APP_TIMEZONE = 'Europe/Madrid';
     jest.resetModules();
-    const reloaded = require('./recurring-transactions.cron');
+    const reloaded = await import('./recurring-transactions.cron');
 
     expect(metadataOf(reloaded.RecurringTransactionsCronService)).toMatchObject({
       cronTime: '30 0 1 * *',
@@ -111,10 +111,10 @@ describe('RecurringTransactionsCronService timezone config (S11)', () => {
     });
   });
 
-  it('falls back to America/Havana when APP_TIMEZONE is invalid', () => {
+  it('falls back to America/Havana when APP_TIMEZONE is invalid', async () => {
     process.env.APP_TIMEZONE = 'Not/AZone';
     jest.resetModules();
-    const reloaded = require('./recurring-transactions.cron');
+    const reloaded = await import('./recurring-transactions.cron');
 
     expect(metadataOf(reloaded.RecurringTransactionsCronService)).toMatchObject({
       timeZone: 'America/Havana',
