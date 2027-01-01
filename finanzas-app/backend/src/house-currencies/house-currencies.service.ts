@@ -276,15 +276,16 @@ export class HouseCurrenciesService {
 
   /**
    * Resolves the rate to convert `code` → the house's local currency, valid
-   * on `onDate`. Used only by the household-expenses write path (create and
-   * update) to compute the persisted local-currency snapshot. Unlike
-   * `getRates()` (display-only, null when a rate is missing), this
-   * method hard-fails so no expense is ever persisted
-   * with a fabricated rate.
+   * on `onDate`. Used by the household-expenses and transactions write paths
+   * (create and update) to compute the persisted local-currency snapshot.
    *
-   * Precedence: newest `ExchangeRate` row with `date <= onDate` → newest
-   * `ExchangeRate` row overall → the same two lookups on the opposite
-   * direction (local → code), inverted → 400 BadRequestException.
+   * S8: every write-time snapshot follows the same rule as Compra items
+   * (`resolveSnapshotRate`): local currency = 1; otherwise the newest rate
+   * on/before the record date (direct, else inverse); only as a last resort
+   * the earliest later rate (direct, else inverse); never the newest overall
+   * rate and never a fabricated 1. Salidas and transactions hard-fail with a
+   * 400 in Spanish when no rate exists (their tables require a snapshot);
+   * Compra items keep their existing nullable-snapshot flow instead.
    */
   async resolveRateToLocal(
     houseId: string,
@@ -309,21 +310,15 @@ export class HouseCurrenciesService {
       );
     }
 
-    const direct = await this.findRateOnOrBefore(houseId, code, local.currencyCode, onDate);
-    if (direct) {
-      return { localCode: local.currencyCode, rate: Number(direct.rate) };
-    }
-
-    // Only the opposite direction (local → code) exists, e.g. after the local
-    // currency was switched: use its inverse.
-    const inverse = await this.findRateOnOrBefore(houseId, local.currencyCode, code, onDate);
-    if (inverse && Number(inverse.rate) > 0) {
-      return { localCode: local.currencyCode, rate: 1 / Number(inverse.rate) };
-    }
-
-    throw new BadRequestException(
-      `No hay tasa de cambio configurada para ${code} → ${local.currencyCode}`,
+    const resolved = await this.lookupSnapshotRate(
+      houseId, code, local.currencyCode, onDate,
     );
+    if (!resolved) {
+      throw new BadRequestException(
+        `No hay tasa de cambio configurada para ${code} → ${local.currencyCode} en la fecha ${onDate}`,
+      );
+    }
+    return { localCode: local.currencyCode, rate: resolved.rate };
   }
 
   /**
@@ -346,44 +341,41 @@ export class HouseCurrenciesService {
     if (!code || code === local.currencyCode) {
       return { localCode: local.currencyCode, rate: 1, usedLaterRate: false };
     }
-
-    const directOnOrBefore = await this.findDatedRate(
-      houseId, code, local.currencyCode, onDate, 'onOrBefore',
+    const resolved = await this.lookupSnapshotRate(
+      houseId, code, local.currencyCode, onDate,
     );
+    if (!resolved) return null;
+    return { localCode: local.currencyCode, ...resolved };
+  }
+
+  /** One rate-resolution rule for all write-time snapshots (S8). */
+  private async lookupSnapshotRate(
+    houseId: string,
+    from: string,
+    to: string,
+    onDate: string,
+  ): Promise<{ rate: number; usedLaterRate: boolean } | null> {
+    const directOnOrBefore = await this.findDatedRate(houseId, from, to, onDate, 'onOrBefore');
     if (directOnOrBefore) {
-      return { localCode: local.currencyCode, rate: Number(directOnOrBefore.rate), usedLaterRate: false };
+      return { rate: Number(directOnOrBefore.rate), usedLaterRate: false };
     }
-    const inverseOnOrBefore = await this.findDatedRate(
-      houseId, local.currencyCode, code, onDate, 'onOrBefore',
-    );
+    const inverseOnOrBefore = await this.findDatedRate(houseId, to, from, onDate, 'onOrBefore');
     if (inverseOnOrBefore) {
-      return {
-        localCode: local.currencyCode,
-        rate: 1 / Number(inverseOnOrBefore.rate),
-        usedLaterRate: false,
-      };
+      return { rate: 1 / Number(inverseOnOrBefore.rate), usedLaterRate: false };
     }
 
-    const directAfter = await this.findDatedRate(
-      houseId, code, local.currencyCode, onDate, 'after',
-    );
+    const directAfter = await this.findDatedRate(houseId, from, to, onDate, 'after');
     if (directAfter) {
-      return { localCode: local.currencyCode, rate: Number(directAfter.rate), usedLaterRate: true };
+      return { rate: Number(directAfter.rate), usedLaterRate: true };
     }
-    const inverseAfter = await this.findDatedRate(
-      houseId, local.currencyCode, code, onDate, 'after',
-    );
+    const inverseAfter = await this.findDatedRate(houseId, to, from, onDate, 'after');
     if (inverseAfter) {
-      return {
-        localCode: local.currencyCode,
-        rate: 1 / Number(inverseAfter.rate),
-        usedLaterRate: true,
-      };
+      return { rate: 1 / Number(inverseAfter.rate), usedLaterRate: true };
     }
     return null;
   }
 
-  /** Newest rate with date <= onDate, or (last resort) earliest rate after onDate. */
+  /** Newest rate with date <= onDate, or earliest rate after onDate. */
   private async findDatedRate(
     houseId: string,
     from: string,
@@ -403,24 +395,6 @@ export class HouseCurrenciesService {
     }
     const row = await qb.getOne();
     return row && Number(row.rate) > 0 ? row : null;
-  }
-
-  /** Newest rate with date <= onDate, else the newest rate overall. */
-  private async findRateOnOrBefore(
-    houseId: string,
-    from: string,
-    to: string,
-    onDate: string,
-  ): Promise<ExchangeRate | null> {
-    const dated = await this.ratesRepo
-      .createQueryBuilder('er')
-      .where('er.house_id = :houseId', { houseId })
-      .andWhere('er.fromCurrency = :from', { from })
-      .andWhere('er.toCurrency = :to', { to })
-      .andWhere('er.date <= :onDate', { onDate })
-      .orderBy('er.date', 'DESC')
-      .getOne();
-    return dated ?? this.findLatestRate(houseId, from, to);
   }
 
   async upsertRate(

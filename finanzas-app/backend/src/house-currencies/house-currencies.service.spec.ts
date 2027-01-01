@@ -12,9 +12,10 @@ import { House } from '../database/entities/house.entity';
  * (display-only, silently falls back to rate 1), this method must hard-fail
  * when no exchange rate is configured for the entered→local currency pair.
  *
- * These cases also document the rate-resolution precedence (dated rate →
- * newest rate → 400) used by the migration backfill in
- * `1790598294601-HouseholdExpenseCurrency.ts`.
+ * These cases also document the S8 rate-resolution rule shared with
+ * `resolveSnapshotRate`: newest rate on/before the record date (direct or
+ * inverse), earliest later rate only as a last resort, 400 when no rate
+ * exists at all (never the newest overall rate, never a fabricated 1).
  */
 describe('HouseCurrenciesService.resolveRateToLocal', () => {
   let service: HouseCurrenciesService;
@@ -73,18 +74,22 @@ describe('HouseCurrenciesService.resolveRateToLocal', () => {
     expect(ratesRepo.findOne).not.toHaveBeenCalled();
   });
 
-  it('falls back to the newest overall rate when no dated rate exists on/before the expense date', async () => {
+  it('falls back to the earliest later rate (never the newest overall) when none exists on/before the date', async () => {
     repo.findOne.mockResolvedValue(USD_CURRENCY as any);
-    queryBuilder.getOne.mockResolvedValue(null);
-    ratesRepo.findOne.mockResolvedValue({ rate: 400 } as any);
+    queryBuilder.getOne
+      .mockResolvedValueOnce(null) // direct on/before
+      .mockResolvedValueOnce(null) // inverse on/before
+      .mockResolvedValueOnce({ rate: 410 }); // earliest direct after
+    ratesRepo.findOne.mockResolvedValue({ rate: 999 } as any);
 
     const result = await service.resolveRateToLocal(HOUSE_ID, 'USD', '2026-01-15');
 
-    expect(result).toEqual({ localCode: 'CUP', rate: 400 });
-    expect(ratesRepo.findOne).toHaveBeenCalledWith({
-      where: { house: { id: HOUSE_ID }, fromCurrency: 'USD', toCurrency: 'CUP' },
-      order: { date: 'DESC' },
+    expect(result).toEqual({ localCode: 'CUP', rate: 410 });
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith('er.date > :onDate', {
+      onDate: '2026-01-15',
     });
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith('er.date', 'ASC');
+    expect(ratesRepo.findOne).not.toHaveBeenCalled();
   });
 
   it('scopes the dated rate query by house', async () => {
@@ -105,7 +110,7 @@ describe('HouseCurrenciesService.resolveRateToLocal', () => {
 
     await expect(
       service.resolveRateToLocal(HOUSE_ID, 'USD', '2026-01-15'),
-    ).rejects.toThrow(BadRequestException);
+    ).rejects.toThrow('No hay tasa de cambio configurada para USD → CUP');
   });
 
   it('throws 400 when the currency is not active in the house', async () => {
@@ -207,19 +212,37 @@ describe('HouseCurrenciesService inverse-rate fallback', () => {
     service = new HouseCurrenciesService(repo, ratesRepo, {} as any);
   });
 
-  it('resolveRateToLocal inverts the opposite-direction rate when only local → X exists', async () => {
+  it('resolveRateToLocal inverts the opposite-direction rate on/before the date when only local → X exists', async () => {
     (service as any).getLocalCurrency = jest
       .fn()
       .mockResolvedValue({ currencyCode: 'CUP', isLocal: true });
     repo.findOne.mockResolvedValue({ currencyCode: 'USD', isActive: true } as any);
-    // USD → CUP: nothing (dated or overall); CUP → USD: 0.0025
-    ratesRepo.findOne.mockImplementation((async (opts: any) =>
-      opts.where.fromCurrency === 'CUP' ? { rate: 0.0025 } : null) as any);
+    // USD → CUP: nothing; CUP → USD on/before the date: 0.0025
+    queryBuilder.getOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ rate: 0.0025 });
 
     const result = await service.resolveRateToLocal(HOUSE_ID, 'USD', '2026-01-15');
 
     expect(result.localCode).toBe('CUP');
     expect(result.rate).toBeCloseTo(400, 6);
+  });
+
+  it('resolveRateToLocal inverts the earliest later rate as a last resort', async () => {
+    (service as any).getLocalCurrency = jest
+      .fn()
+      .mockResolvedValue({ currencyCode: 'CUP', isLocal: true });
+    repo.findOne.mockResolvedValue({ currencyCode: 'USD', isActive: true } as any);
+    queryBuilder.getOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ rate: 0.0125 });
+
+    const result = await service.resolveRateToLocal(HOUSE_ID, 'USD', '2026-01-15');
+
+    expect(result.localCode).toBe('CUP');
+    expect(result.rate).toBeCloseTo(80, 6);
   });
 
   it('getRates returns null (not 1) for a currency without any rate', async () => {

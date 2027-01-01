@@ -96,17 +96,31 @@ export default function Dashboard() {
   const avgDebtCost = debtList.length > 0 ? debtList.reduce((s: number, d: any) => s + (Number(d.interestRate) || 0), 0) / debtList.length : 0;
   const avgInvestReturn = investList.length > 0 ? investList.reduce((s: number, i: any) => s + (Number(i.tna ?? i.rate) || 0), 0) / investList.length : 0;
 
-  const categoryPieData = useMemo(() => {
-    if (!firstBudget?.categories) return [];
+  const { categoryPieData, pieMissingRates } = useMemo(() => {
+    if (!firstBudget?.categories) return { categoryPieData: [], pieMissingRates: [] as string[] };
     const PERIOD_DIV: Record<string, number> = { daily: 1/30, weekly: 1/4, biweekly: 1/2, monthly: 1, bimonthly: 2, quarterly: 3, fourmonthly: 4, semiannual: 6, annual: 12 };
-    return (firstBudget.categories as any[])
+    const rates = (firstBudget as any).rates as Record<string, number | null> | undefined;
+    const localCode = (firstBudget as any).localCurrency as string | null | undefined;
+    const missing = new Set<string>();
+    const data = (firstBudget.categories as any[])
       .map((cat: any) => ({
         name: cat.name,
-        value: (cat.expenses ?? []).reduce((s: number, e: any) => s + Number(e.amount) / (PERIOD_DIV[e.periodicity] ?? 1), 0),
+        value: (cat.expenses ?? []).reduce((s: number, e: any) => {
+          const monthly = Number(e.amount) / (PERIOD_DIV[e.periodicity] ?? 1);
+          const code = e.currencyCode;
+          if (!rates || !code || (localCode && code === localCode)) return s + monthly;
+          const rate = rates[code];
+          if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+            missing.add(code);
+            return s;
+          }
+          return s + monthly * rate;
+        }, 0),
       }))
       .filter((d: any) => d.value > 0)
       .sort((a: any, b: any) => b.value - a.value)
       .slice(0, 6);
+    return { categoryPieData: data, pieMissingRates: Array.from(missing).sort() };
   }, [firstBudget]);
 
   if (loadingDebts) {
@@ -310,20 +324,27 @@ export default function Dashboard() {
         )}
 
         {/* Pie chart */}
-        {categoryPieData.length > 0 && (
+        {(categoryPieData.length > 0 || pieMissingRates.length > 0) && (
           <div className="bg-panel rounded-2xl border border-border-light shadow-premium p-5">
             <h2 className="text-sm font-semibold text-on-surface mb-2">Gastos por categoría</h2>
-            <ResponsiveContainer width="100%" height={200}>
-              <PieChart>
-                <Pie animationDuration={1200} animationEasing="ease-out" data={categoryPieData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} dataKey="value" paddingAngle={3}>
-                  {categoryPieData.map((_: any, idx: number) => (
-                    <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(v: number) => cfmt(v)} contentStyle={CHART_TOOLTIP} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} />
-                <Legend iconSize={8} wrapperStyle={{ fontSize: '11px' }} />
-              </PieChart>
-            </ResponsiveContainer>
+            {pieMissingRates.length > 0 && (
+              <p className="text-xs text-warn-ink mb-2">
+                Sin tasa de cambio para {pieMissingRates.join(', ')}: esas categorías no se suman al gráfico.
+              </p>
+            )}
+            {categoryPieData.length > 0 && (
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie animationDuration={1200} animationEasing="ease-out" data={categoryPieData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} dataKey="value" paddingAngle={3}>
+                    {categoryPieData.map((_: any, idx: number) => (
+                      <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v: number) => cfmt(v)} contentStyle={CHART_TOOLTIP} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} />
+                  <Legend iconSize={8} wrapperStyle={{ fontSize: '11px' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         )}
 

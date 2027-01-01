@@ -88,9 +88,14 @@ describe('toLocalAmount', () => {
   it('multiplies by the rate and coerces decimal strings', () => {
     expect(toLocalAmount('10.50', 'USD', 'CUP', { USD: 100 })).toBe(1050);
   });
-  it('leaves local and unknown-currency amounts unconverted', () => {
+  it('leaves local and no-currency amounts unconverted', () => {
     expect(toLocalAmount(5, 'CUP', 'CUP', { USD: 100 })).toBe(5);
     expect(toLocalAmount(5, null, 'CUP', { USD: 100 })).toBe(5);
-    expect(toLocalAmount(5, 'EUR', 'CUP', { EUR: null })).toBe(5);
+  });
+  it('returns null (never the raw amount) when a foreign currency has no usable rate', () => {
+    expect(toLocalAmount(5, 'EUR', 'CUP', { EUR: null })).toBeNull();
+    expect(toLocalAmount(5, 'GBP', 'CUP', {})).toBeNull();
+    expect(toLocalAmount(5, 'USD', 'CUP', { USD: 0 })).toBeNull();
+    expect(toLocalAmount(5, 'USD', 'CUP', { USD: -1 })).toBeNull();
   });
 });

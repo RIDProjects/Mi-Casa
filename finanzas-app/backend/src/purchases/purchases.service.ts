@@ -194,9 +194,12 @@ export class PurchasesService {
   /**
    * Item totals in the house local currency. Uses the stored `amountLocal`
    * snapshot (S7) so past months never change when rates update; only rows
-   * without a snapshot fall back to read-time conversion with `rates`.
-   * Items without a currency are local; an item whose currency has no rate is
-   * left out and reported in missingRates.
+   * without a snapshot (legacy/pre-backfill or written with no rate) fall
+   * back to read-time conversion with `rates`. Items without a currency are
+   * local; an item whose currency has no rate is left out and reported in
+   * missingRates. NULL-snapshot rows are still included through the fallback;
+   * there is no "estimated" API flag pattern yet, so no UI label is added
+   * (documented S8/T8 decision).
    */
   private calcSummary(list: PurchaseList, rates?: Rates) {
     const items = list.items || [];

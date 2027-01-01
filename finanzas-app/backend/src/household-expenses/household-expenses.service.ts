@@ -138,11 +138,13 @@ export class HouseholdExpensesService {
     const { monto, moneda } = this.normalizeAmount(normalized, expense);
     const newDate = normalized.fecha ?? expense.date;
 
+    // S8: only reconvert when amount, currency or date actually changed; an
+    // edit that resends the same values (e.g. only changing notes) keeps the
+    // stored snapshot frozen at its original rate.
     const recomputeNeeded =
-      normalized.monto !== undefined ||
-      normalized.montoCUP !== undefined ||
-      normalized.moneda !== undefined ||
-      normalized.fecha !== undefined;
+      Number(monto) !== Number(expense.amount) ||
+      moneda !== expense.currencyCode ||
+      newDate !== String(expense.date);
 
     if (recomputeNeeded) {
       const { rate } = await this.houseCurrenciesService.resolveRateToLocal(
@@ -288,11 +290,14 @@ export class HouseholdExpensesService {
   /**
    * Groups market purchase items by place in the house local currency. Uses
    * each item's stored `amountLocal` snapshot (S7) so past months never
-   * change when rates update; only rows without a snapshot fall back to
-   * read-time conversion with `rates` (code → rate to local, null when
-   * unknown). Items whose currency has no rate are excluded from the total
-   * and counted in `unconvertedItems`. `totalCUP` is kept as a legacy alias
-   * of `totalLocal`.
+   * change when rates update; only rows without a snapshot (legacy/
+   * pre-backfill or written with no rate) fall back to read-time conversion
+   * with `rates` (code → rate to local, null when unknown). Items whose
+   * currency has no rate are excluded from the total and counted in
+   * `unconvertedItems`. NULL-snapshot rows stay in the total through the
+   * fallback and are not labeled "estimado": the API has no estimated-flag
+   * pattern, so no UI change is made (documented S8/T8 decision).
+   * `totalCUP` is kept as a legacy alias of `totalLocal`.
    */
   private calcComprasPorLugar(
     items: PurchaseItem[],

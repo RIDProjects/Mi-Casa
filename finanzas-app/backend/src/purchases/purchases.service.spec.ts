@@ -157,6 +157,20 @@ describe('PurchasesService frozen rate snapshots (S7)', () => {
     expect(summary.total).toBe(7600);
   });
 
+  it('findAllLists exposes the stored amountLocal snapshot on each item response', async () => {
+    const { service } = build({
+      items: [{
+        id: 'item-1', name: 'Arroz', quantity: 2, unitPrice: 10, currency: 'USD',
+        amountLocal: 7600, exchangeRate: 380, status: 'pending',
+      }],
+      currentRates: { CUP: 1, USD: 500 },
+    });
+
+    const lists: any[] = await service.findAllLists(HOUSE);
+
+    expect(lists[0].items[0]).toEqual(expect.objectContaining({ amountLocal: 7600, exchangeRate: 380 }));
+  });
+
   it('summary prefers the stored amountLocal over read-time conversion', async () => {
     const service = build({
       items: [{ quantity: 2, unitPrice: 10, currency: 'USD', amountLocal: 7600, exchangeRate: 380, status: 'pending' }],
