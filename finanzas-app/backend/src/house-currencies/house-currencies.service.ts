@@ -1,5 +1,6 @@
 import {
   Injectable,
+  Logger,
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
@@ -12,6 +13,76 @@ import { todayInAppTimezone } from '../common/dates';
 
 /** Smallest storable rate (column scale is 12). */
 const MIN_RATE = 0.000000000001;
+
+/** A rate row loaded from `exchange_rates` for the S9 conversion plan. */
+export interface LocalRateEntry {
+  fromCurrency: string;
+  toCurrency: string;
+  rate: number;
+  date: string;
+}
+
+/**
+ * S9 conversion factor: how many units of `toCode` one unit of `fromCode` is
+ * worth on `onDate`. Same precedence as the snapshot lookups (S8, commit
+ * d69fe48 / `resolveSnapshotRate`):
+ *   1. newest rate on/before `onDate` (direct, else inverse),
+ *   2. ONLY as a last resort the earliest rate after `onDate` (direct, else inverse),
+ *   3. null when no rate exists at all (never a fabricated 1).
+ */
+export function resolveConversionFactor(
+  rates: LocalRateEntry[],
+  fromCode: string,
+  toCode: string,
+  onDate: string,
+): number | null {
+  if (fromCode === toCode) return 1;
+  const usable = rates.filter((r) => Number(r.rate) > 0);
+  const direct = usable
+    .filter((r) => r.fromCurrency === fromCode && r.toCurrency === toCode)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const inverse = usable
+    .filter((r) => r.fromCurrency === toCode && r.toCurrency === fromCode)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const lastOnOrBefore = (list: LocalRateEntry[]): LocalRateEntry | null => {
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].date <= onDate) return list[i];
+    }
+    return null;
+  };
+  const directBefore = lastOnOrBefore(direct);
+  if (directBefore) return Number(directBefore.rate);
+  const inverseBefore = lastOnOrBefore(inverse);
+  if (inverseBefore) return 1 / Number(inverseBefore.rate);
+  const directAfter = direct.find((r) => r.date > onDate);
+  if (directAfter) return Number(directAfter.rate);
+  const inverseAfter = inverse.find((r) => r.date > onDate);
+  if (inverseAfter) return 1 / Number(inverseAfter.rate);
+  return null;
+}
+
+/** Latest `from → to` rate, or 1 / latest `to → from`, across all dates. */
+function latestRateOf(rates: LocalRateEntry[], from: string, to: string): number | null {
+  const usable = rates.filter((r) => Number(r.rate) > 0);
+  const latest = (fromCode: string, toCode: string): number | null => {
+    let best: LocalRateEntry | null = null;
+    for (const r of usable) {
+      if (r.fromCurrency !== fromCode || r.toCurrency !== toCode) continue;
+      if (!best || r.date > best.date) best = r;
+    }
+    return best ? Number(best.rate) : null;
+  };
+  const direct = latest(from, to);
+  if (direct !== null) return direct;
+  const inverse = latest(to, from);
+  return inverse !== null ? 1 / inverse : null;
+}
+
+interface PlannedUpdate {
+  table: string;
+  id: string;
+  values: Record<string, any>;
+}
 
 export const CURRENCY_META: Record<
   string,
@@ -31,6 +102,8 @@ export const CURRENCY_META: Record<
 
 @Injectable()
 export class HouseCurrenciesService {
+  private readonly logger = new Logger(HouseCurrenciesService.name);
+
   constructor(
     @InjectRepository(HouseCurrency)
     private repo: Repository<HouseCurrency>,
@@ -78,15 +151,28 @@ export class HouseCurrenciesService {
   }
 
   /**
-   * Makes `currencyId` the house's local currency (N), re-basing everything
-   * that was expressed in the previous local currency (O), atomically:
+   * Makes `currencyId` the house's local currency (L1), converting EVERY
+   * persisted amount that was expressed in the previous local currency (L0)
+   * with the rate L0→L1 of each record's own date (S9: user choice "Convertir
+   * todo al cambiarla"), atomically inside this one DB transaction:
    *
-   *  - when rate(N→O) (or its inverse O→N) exists:
-   *  - every other active currency X with an X→O rate gets X→N =
-   *    rate(X→O) / rate(N→O), and O→N = 1 / rate(N→O), dated today.
-   *  - the house's `household_expenses` snapshots are converted to N.
-   *  - without that rate the re-base is skipped and only the `isLocal`
-   *    flags are flipped (a rate is no longer a precondition).
+   *  - the table/column/date inventory lives in `convertAllToNewLocal`;
+   *  - amounts in a foreign currency keep their own amount and currency: only
+   *    their local snapshot and their rate to the local currency are recomputed;
+   *  - a missing L0→L1 rate aborts the WHOLE change with a Spanish 400 that
+   *    lists what is missing (nothing is written: the plan is built from reads
+   *    before any write);
+   *  - when every needed rate exists, all converted rows, the derived rates
+   *    (L0→L1, X→L1 dated today) and the `isLocal` flags are written in the
+   *    same transaction.
+   *
+   * Audit: the schema has no audit table, so the conversion is logged with the
+   * Nest logger (old/new currency, number of converted amounts per table).
+   *
+   * Idempotent: switching to the currency that is already local is a no-op, and
+   * switching to a different row with the same code as the current local
+   * (L1 == L0) is refused with a 400 instead of flipping flags without
+   * converting anything.
    *
    * Rates are stored with scale 12 (numeric 24,12), so small inverse rates
    * (1 CUP = 0.001092896175 USD) keep their precision. A converted rate that
@@ -116,8 +202,17 @@ export class HouseCurrenciesService {
 
       if (current && current.id === target.id) return target;
 
-      if (current && current.currencyCode !== target.currencyCode) {
-        await this.rebaseToNewLocal(
+      if (current && current.currencyCode === target.currencyCode) {
+        // L1 == L0 on a different row: there is nothing to convert and no way
+        // to tell which row the house really uses — refuse instead of flipping
+        // flags on the wrong row.
+        throw new BadRequestException(
+          `La moneda ${target.currencyCode} ya es la moneda local de la casa`,
+        );
+      }
+
+      if (current) {
+        await this.convertAllToNewLocal(
           manager,
           houseId,
           current.currencyCode,
@@ -135,68 +230,442 @@ export class HouseCurrenciesService {
     });
   }
 
-  private async rebaseToNewLocal(
+  /**
+   * S9 conversion inventory (old local L0 → new local L1). Each row is
+   * converted with the L0→L1 rate of its own date, resolved with
+   * `resolveConversionFactor` (newest on/before the date, direct else inverse;
+   * earliest later rate only as a last resort).
+   *
+   * | table / columns                                                  | date used                              |
+   * | ---------------------------------------------------------------- | -------------------------------------- |
+   * | transactions.amount (local), .exchangeRate (original unchanged) | record `date`                          |
+   * | household_expenses.amountLocal, .exchangeRate (amount unchanged) | record `date`                         |
+   * | purchase_items.amountLocal, .exchangeRate (unitPrice unchanged) | item `createdAt` (America/Havana, T7)  |
+   * | debts.amount, .minimumPayment, .monthlyPayment                   | hoy (present balance/terms)            |
+   * | debt_payments.amount                                            | payment `createdAt` (America/Havana)   |
+   * | credit_cards.currentBalance, .creditLimit, .minimumPayment      | hoy (present balance)                  |
+   * | loans.initialDebt, .currentDebt, .monthlyPayment                | hoy (present balance)                  |
+   * | cuotas.totalAmount, .installmentAmount                          | `startDate`                            |
+   * | savings_goals.goalAmount, .currentSavings                      | hoy (present target/balance)           |
+   * | emergency_funds.currentBalance, expense_categories.monthlyAmount | hoy (present balances/targets)        |
+   * | assets.value                                                    | hoy (present value)                    |
+   * | investments.amount (only currency = L0; relabelled to L1)       | hoy (present value)                    |
+   * | net_worth_snapshots.totalAssets, .totalLiabilities, .netWorth   | `snapshotDate`                         |
+   * | installment_confirmations.amount_local                          | reminder `createdAt` (America/Havana)  |
+   * | recurring_transactions.amount                                   | hoy (template for current/future)      |
+   * | budget_expenses.amount, income_sources.amount (only currencyCode NULL) | hoy (present plan)              |
+   * | purchase_lists.budget (only localCurrencyCode NULL or L0)       | hoy (present list budget)              |
+   *
+   * Rows honestly labelled with their own foreign currency are untouched;
+   * purchase_items with a NULL snapshot (legacy unresolved) stay NULL.
+   */
+  private async convertAllToNewLocal(
     manager: EntityManager,
     houseId: string,
     oldCode: string,
     newCode: string,
   ): Promise<void> {
-    // rate(N→O): direct, or the inverse of O→N.
-    const rateNO = await this.latestRateOrInverse(manager, houseId, newCode, oldCode);
-    // Without a rate there is nothing to re-base with: the switch still goes
-    // through (rates are optional and may be filled in, or fetched
-    // automatically, afterwards) and existing snapshots stay untouched.
+    const today = todayInAppTimezone();
+    const rateRows =
+      (await manager.find(ExchangeRate, { where: { house: { id: houseId } } })) ?? [];
+    const rates: LocalRateEntry[] = rateRows.map((r) => ({
+      fromCurrency: r.fromCurrency,
+      toCurrency: r.toCurrency,
+      rate: Number(r.rate),
+      date: String(r.date).slice(0, 10),
+    }));
+
+    const factorCache = new Map<string, number | null>();
+    const factorAt = (date: string): number | null => {
+      if (!factorCache.has(date)) {
+        factorCache.set(date, resolveConversionFactor(rates, oldCode, newCode, date));
+      }
+      return factorCache.get(date) ?? null;
+    };
+
+    const planned: PlannedUpdate[] = [];
+    const missing = new Map<string, { label: string; date: string }>();
+    const has = (value: any): boolean => value !== null && value !== undefined;
+    const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+    const roundRate = (n: number): number => Math.max(Number(n.toFixed(12)), MIN_RATE);
+    const onlyChanges = (row: any, proposed: Record<string, any>): Record<string, any> => {
+      const changed: Record<string, any> = {};
+      for (const [column, value] of Object.entries(proposed)) {
+        if (value === null) {
+          if (row[column] !== null && row[column] !== undefined) changed[column] = null;
+          continue;
+        }
+        const currentValue = row[column];
+        if (
+          currentValue === null ||
+          currentValue === undefined ||
+          Number(currentValue) !== Number(value)
+        ) {
+          changed[column] = value;
+        }
+      }
+      return changed;
+    };
+    const push = (table: string, id: string, values: Record<string, any>): void => {
+      if (Object.keys(values).length > 0) planned.push({ table, id, values });
+    };
+    const convertRow = (
+      table: string,
+      label: string,
+      id: string,
+      date: string,
+      build: (factor: number) => Record<string, any>,
+    ): void => {
+      const factor = factorAt(date);
+      if (factor === null) {
+        missing.set(`${label}|${date}`, { label, date });
+        return;
+      }
+      push(table, id, build(factor));
+    };
+    const rowsOf = async (sql: string): Promise<any[]> => {
+      const rows = await manager.query(sql, [houseId]);
+      return Array.isArray(rows) ? rows : [];
+    };
+    const money = (row: any, column: string, factor: number): number =>
+      round2(Number(row[column]) * factor);
+    const rateOf = (row: any, column: string, factor: number): number =>
+      roundRate(Number(row[column]) * factor);
+
+    // 1) Movimientos: local `amount` with the record date rate; foreign
+    //    `originalAmount`/`currencyCode` kept; `exchangeRate` recomputed to the
+    //    new local currency.
+    for (const row of await rowsOf(
+      `SELECT "id", "date"::text AS rec_date, "amount", "originalAmount", "currencyCode", "exchangeRate"
+         FROM "transactions" WHERE "house_id" = $1`,
+    )) {
+      convertRow('transactions', 'movimientos', row.id, String(row.rec_date), (factor) => {
+        if (row.currencyCode === newCode && has(row.originalAmount)) {
+          return onlyChanges(row, {
+            amount: round2(Number(row.originalAmount)),
+            exchangeRate: 1,
+          });
+        }
+        const proposed: Record<string, any> = { amount: money(row, 'amount', factor) };
+        if (has(row.exchangeRate)) proposed.exchangeRate = rateOf(row, 'exchangeRate', factor);
+        return onlyChanges(row, proposed);
+      });
+    }
+
+    // 2) Salidas (household_expenses): `amount`/`currencyCode` untouched;
+    //    `amountLocal`/`exchangeRate` converted with the record date.
+    for (const row of await rowsOf(
+      `SELECT "id", "date"::text AS rec_date, "amount", "currencyCode", "amountLocal", "exchangeRate"
+         FROM "household_expenses" WHERE "house_id" = $1`,
+    )) {
+      convertRow('household_expenses', 'salidas del hogar', row.id, String(row.rec_date), (factor) => {
+        if (row.currencyCode === newCode) {
+          return onlyChanges(row, {
+            amountLocal: round2(Number(row.amount)),
+            exchangeRate: 1,
+          });
+        }
+        return onlyChanges(row, {
+          amountLocal: money(row, 'amountLocal', factor),
+          exchangeRate: rateOf(row, 'exchangeRate', factor),
+        });
+      });
+    }
+
+    // 3) Compra items (S7/T7): snapshot (`amountLocal`/`exchangeRate`) with the
+    //    item date (`createdAt` in America/Havana, same rule as the T7
+    //    backfill). Items whose `currency` is NULL were implicitly in the old
+    //    local currency: they are labelled with `oldCode` so their `unitPrice`
+    //    is never read as the new local currency. Items already in the new
+    //    local need no rate: `amountLocal = quantity * unitPrice`. Legacy NULL
+    //    snapshots stay NULL.
+    for (const row of await rowsOf(
+      `SELECT pi."id",
+              to_char(pi."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Havana', 'YYYY-MM-DD') AS rec_date,
+              pi."quantity", pi."unitPrice", pi."currency", pi."amountLocal", pi."exchangeRate"
+         FROM "purchase_items" pi
+         JOIN "purchase_lists" pl ON pl."id" = pi."list_id"
+        WHERE pl."house_id" = $1`,
+    )) {
+      if (!has(row.amountLocal)) continue;
+      if (row.currency === newCode) {
+        push(
+          'purchase_items',
+          row.id,
+          onlyChanges(row, {
+            amountLocal: round2(Number(row.quantity) * Number(row.unitPrice)),
+            exchangeRate: 1,
+          }),
+        );
+        continue;
+      }
+      convertRow('purchase_items', 'productos de Compra', row.id, String(row.rec_date), (factor) => {
+        const proposed: Record<string, any> = { amountLocal: money(row, 'amountLocal', factor) };
+        if (has(row.exchangeRate)) proposed.exchangeRate = rateOf(row, 'exchangeRate', factor);
+        if (!has(row.currency)) proposed.currency = oldCode;
+        return onlyChanges(row, proposed);
+      });
+    }
+
+    // 4) Deudas: present balance and present payment terms -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "amount", "minimumPayment", "monthlyPayment" FROM "debts" WHERE "house_id" = $1`,
+    )) {
+      convertRow('debts', 'deudas', row.id, today, (factor) => {
+        const proposed: Record<string, any> = { amount: money(row, 'amount', factor) };
+        if (has(row.minimumPayment)) proposed.minimumPayment = money(row, 'minimumPayment', factor);
+        if (has(row.monthlyPayment)) proposed.monthlyPayment = money(row, 'monthlyPayment', factor);
+        return onlyChanges(row, proposed);
+      });
+    }
+
+    // 5) Abonos de deuda: historical payment -> its `createdAt` date (Havana).
+    for (const row of await rowsOf(
+      `SELECT dp."id",
+              to_char(dp."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Havana', 'YYYY-MM-DD') AS rec_date,
+              dp."amount"
+         FROM "debt_payments" dp
+         JOIN "debts" d ON d."id" = dp."debt_id"
+        WHERE d."house_id" = $1`,
+    )) {
+      convertRow('debt_payments', 'abonos de deudas', row.id, String(row.rec_date), (factor) =>
+        onlyChanges(row, { amount: money(row, 'amount', factor) }),
+      );
+    }
+
+    // 6) Tarjetas: present balance/limit/minimum -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "currentBalance", "creditLimit", "minimumPayment" FROM "credit_cards" WHERE "house_id" = $1`,
+    )) {
+      convertRow('credit_cards', 'tarjetas', row.id, today, (factor) => {
+        const proposed: Record<string, any> = {
+          currentBalance: money(row, 'currentBalance', factor),
+          creditLimit: money(row, 'creditLimit', factor),
+        };
+        if (has(row.minimumPayment)) proposed.minimumPayment = money(row, 'minimumPayment', factor);
+        return onlyChanges(row, proposed);
+      });
+    }
+
+    // 7) Préstamos: present debt/payment -> today (initialDebt too, so the
+    //    paid-progress ratio stays in one currency at one rate).
+    for (const row of await rowsOf(
+      `SELECT "id", "initialDebt", "currentDebt", "monthlyPayment" FROM "loans" WHERE "house_id" = $1`,
+    )) {
+      convertRow('loans', 'préstamos', row.id, today, (factor) =>
+        onlyChanges(row, {
+          initialDebt: money(row, 'initialDebt', factor),
+          currentDebt: money(row, 'currentDebt', factor),
+          monthlyPayment: money(row, 'monthlyPayment', factor),
+        }),
+      );
+    }
+
+    // 8) Cuotas: amounts were fixed on the purchase date -> `startDate`.
+    for (const row of await rowsOf(
+      `SELECT "id", "startDate"::text AS rec_date, "totalAmount", "installmentAmount" FROM "cuotas" WHERE "house_id" = $1`,
+    )) {
+      convertRow('cuotas', 'cuotas', row.id, String(row.rec_date), (factor) =>
+        onlyChanges(row, {
+          totalAmount: money(row, 'totalAmount', factor),
+          installmentAmount: money(row, 'installmentAmount', factor),
+        }),
+      );
+    }
+
+    // 9) Metas de ahorro: present target/balance -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "goalAmount", "currentSavings" FROM "savings_goals" WHERE "house_id" = $1`,
+    )) {
+      convertRow('savings_goals', 'metas de ahorro', row.id, today, (factor) =>
+        onlyChanges(row, {
+          goalAmount: money(row, 'goalAmount', factor),
+          currentSavings: money(row, 'currentSavings', factor),
+        }),
+      );
+    }
+
+    // 10) Fondo de emergencia (balance and its monthly category targets) -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "currentBalance" FROM "emergency_funds" WHERE "house_id" = $1`,
+    )) {
+      convertRow('emergency_funds', 'fondo de emergencia', row.id, today, (factor) =>
+        onlyChanges(row, { currentBalance: money(row, 'currentBalance', factor) }),
+      );
+    }
+    for (const row of await rowsOf(
+      `SELECT ec."id", ec."monthlyAmount"
+         FROM "expense_categories" ec
+         JOIN "emergency_funds" ef ON ef."id" = ec."fund_id"
+        WHERE ef."house_id" = $1`,
+    )) {
+      convertRow('expense_categories', 'categorías del fondo', row.id, today, (factor) =>
+        onlyChanges(row, { monthlyAmount: money(row, 'monthlyAmount', factor) }),
+      );
+    }
+
+    // 11) Activos: present value -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "value" FROM "assets" WHERE "house_id" = $1`,
+    )) {
+      convertRow('assets', 'activos', row.id, today, (factor) =>
+        onlyChanges(row, { value: money(row, 'value', factor) }),
+      );
+    }
+
+    // 12) Inversiones: only the ones held in the old local currency are
+    //     converted (and relabelled to the new local); other currencies are
+    //     genuine foreign holdings and stay untouched. Present value -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "amount", "currency" FROM "investments" WHERE "house_id" = $1`,
+    )) {
+      if (row.currency !== oldCode) continue;
+      convertRow('investments', 'inversiones', row.id, today, (factor) =>
+        onlyChanges(row, { amount: money(row, 'amount', factor), currency: newCode }),
+      );
+    }
+
+    // 13) Patrimonio (snapshots): converted with `snapshotDate`.
+    for (const row of await rowsOf(
+      `SELECT "id", "snapshotDate"::text AS rec_date, "totalAssets", "totalLiabilities", "netWorth" FROM "net_worth_snapshots" WHERE "house_id" = $1`,
+    )) {
+      convertRow('net_worth_snapshots', 'patrimonio', row.id, String(row.rec_date), (factor) =>
+        onlyChanges(row, {
+          totalAssets: money(row, 'totalAssets', factor),
+          totalLiabilities: money(row, 'totalLiabilities', factor),
+          netWorth: money(row, 'netWorth', factor),
+        }),
+      );
+    }
+
+    // 14) Recordatorios de cuotas (T10): amount frozen on the reminder day ->
+    //     `createdAt` (America/Havana). Converted for every status so no row
+    //     stays in the old currency labelled as the new local.
+    for (const row of await rowsOf(
+      `SELECT "id",
+              to_char("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Havana', 'YYYY-MM-DD') AS rec_date,
+              "amount_local"
+         FROM "installment_confirmations"
+        WHERE "house_id" = $1`,
+    )) {
+      convertRow('installment_confirmations', 'recordatorios de cuotas', row.id, String(row.rec_date), (factor) =>
+        onlyChanges(row, { amount_local: money(row, 'amount_local', factor) }),
+      );
+    }
+
+    // 15) Recurrentes: template for the current/future months -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "amount" FROM "recurring_transactions" WHERE "house_id" = $1`,
+    )) {
+      convertRow('recurring_transactions', 'transacciones recurrentes', row.id, today, (factor) =>
+        onlyChanges(row, { amount: money(row, 'amount', factor) }),
+      );
+    }
+
+    // 16) Líneas de presupuesto e ingresos: only the lines stored implicitly in
+    //     the local currency (currencyCode NULL) are converted; lines with
+    //     their own currencyCode stay. Present plan -> today.
+    for (const row of await rowsOf(
+      `SELECT be."id", be."amount", be."currencyCode"
+         FROM "budget_expenses" be
+         JOIN "budget_categories" bc ON bc."id" = be."category_id"
+         JOIN "budgets" b ON b."id" = bc."budget_id"
+        WHERE b."house_id" = $1`,
+    )) {
+      if (has(row.currencyCode)) continue;
+      convertRow('budget_expenses', 'líneas de presupuesto', row.id, today, (factor) =>
+        onlyChanges(row, { amount: money(row, 'amount', factor) }),
+      );
+    }
+    for (const row of await rowsOf(
+      `SELECT i."id", i."amount", i."currencyCode"
+         FROM "income_sources" i
+         JOIN "budgets" b ON b."id" = i."budget_id"
+        WHERE b."house_id" = $1`,
+    )) {
+      if (has(row.currencyCode)) continue;
+      convertRow('income_sources', 'fuentes de ingreso', row.id, today, (factor) =>
+        onlyChanges(row, { amount: money(row, 'amount', factor) }),
+      );
+    }
+
+    // 17) Listas de compra: the stored budget is implicit local when
+    //     localCurrencyCode is NULL (or still the old local). Lists with
+    //     another currency stay. Present list budget -> today.
+    for (const row of await rowsOf(
+      `SELECT "id", "budget", "localCurrencyCode" FROM "purchase_lists" WHERE "house_id" = $1`,
+    )) {
+      if (has(row.localCurrencyCode) && row.localCurrencyCode !== oldCode) continue;
+      convertRow('purchase_lists', 'listas de compra', row.id, today, (factor) => {
+        const proposed: Record<string, any> = { budget: money(row, 'budget', factor) };
+        if (row.localCurrencyCode === oldCode) proposed.localCurrencyCode = newCode;
+        return onlyChanges(row, proposed);
+      });
+    }
+
+    if (missing.size > 0) {
+      const detail = [...missing.values()]
+        .map((m) => `${m.label} (${m.date === today ? `hoy ${m.date}` : m.date})`)
+        .join(', ');
+      throw new BadRequestException(
+        `No se puede cambiar la moneda local de ${oldCode} a ${newCode}: falta la tasa de cambio ${oldCode} → ${newCode} para convertir: ${detail}`,
+      );
+    }
+
+    for (const update of planned) {
+      const columns = Object.keys(update.values);
+      const assignments = columns.map((column, index) => `"${column}" = $${index + 2}`).join(', ');
+      await manager.query(`UPDATE "${update.table}" SET ${assignments} WHERE "id" = $1`, [
+        update.id,
+        ...columns.map((column) => update.values[column]),
+      ]);
+    }
+
+    await this.saveDerivedRates(manager, houseId, oldCode, newCode, rates, today);
+
+    const counts = new Map<string, number>();
+    for (const update of planned) {
+      counts.set(update.table, (counts.get(update.table) ?? 0) + 1);
+    }
+    const detail =
+      counts.size > 0
+        ? [...counts.entries()].map(([table, n]) => `${table}=${n}`).join(', ')
+        : 'sin importes que convertir';
+    this.logger.log(
+      `Moneda local de la casa ${houseId} cambiada: ${oldCode} → ${newCode}; ${planned.length} importes convertidos con la tasa de la fecha de cada registro (${detail})`,
+    );
+  }
+
+  /**
+   * Rates for the currencies that survive the switch, dated today:
+   *   - X→L1 = rate(X→L0) / rate(L1→L0) for every other active currency X,
+   *   - L0→L1 = 1 / rate(L1→L0).
+   * `rate(L1→L0)` is the direct rate or the inverse of L0→L1; without it
+   * there is nothing to derive and no rate is written.
+   */
+  private async saveDerivedRates(
+    manager: EntityManager,
+    houseId: string,
+    oldCode: string,
+    newCode: string,
+    rates: LocalRateEntry[],
+    today: string,
+  ): Promise<void> {
+    const rateNO = latestRateOf(rates, newCode, oldCode);
     if (rateNO === null) return;
 
-    const today = todayInAppTimezone();
-
-    const others = (
-      await manager.find(HouseCurrency, {
+    const currencies =
+      (await manager.find(HouseCurrency, {
         where: { house: { id: houseId }, isActive: true },
-      })
-    ).filter((c) => c.currencyCode !== oldCode && c.currencyCode !== newCode);
+      })) ?? [];
 
-    for (const other of others) {
-      const rateXO = await this.latestRateOrInverse(manager, houseId, other.currencyCode, oldCode);
+    for (const other of currencies) {
+      if (other.currencyCode === oldCode || other.currencyCode === newCode) continue;
+      const rateXO = latestRateOf(rates, other.currencyCode, oldCode);
       if (rateXO === null) continue;
       await this.saveRateForDate(manager, houseId, other.currencyCode, newCode, rateXO / rateNO, today);
     }
     await this.saveRateForDate(manager, houseId, oldCode, newCode, 1 / rateNO, today);
-
-    // Re-base the amountLocal / exchangeRate snapshots (O → N).
-    await manager.query(
-      `UPDATE "household_expenses"
-         SET "amountLocal" = "amount", "exchangeRate" = 1
-       WHERE "house_id" = $1 AND "currencyCode" = $2`,
-      [houseId, newCode],
-    );
-    await manager.query(
-      `UPDATE "household_expenses"
-         SET "amountLocal" = ROUND("amountLocal" / $3::numeric, 2),
-             "exchangeRate" = GREATEST(ROUND("exchangeRate" / $3::numeric, 12), 0.000000000001)
-       WHERE "house_id" = $1 AND "currencyCode" <> $2`,
-      [houseId, newCode, rateNO],
-    );
-  }
-
-  /** Latest `from → to` rate, or 1 / latest `to → from`. null when neither exists. */
-  private async latestRateOrInverse(
-    manager: EntityManager,
-    houseId: string,
-    from: string,
-    to: string,
-  ): Promise<number | null> {
-    const direct = await manager.findOne(ExchangeRate, {
-      where: { house: { id: houseId }, fromCurrency: from, toCurrency: to },
-      order: { date: 'DESC' },
-    });
-    if (direct && Number(direct.rate) > 0) return Number(direct.rate);
-    const inverse = await manager.findOne(ExchangeRate, {
-      where: { house: { id: houseId }, fromCurrency: to, toCurrency: from },
-      order: { date: 'DESC' },
-    });
-    if (inverse && Number(inverse.rate) > 0) return 1 / Number(inverse.rate);
-    return null;
   }
 
   private async saveRateForDate(
