@@ -45,15 +45,29 @@ const mockApi = ({ summary, notifications = [], cards = [], cuotas = [], summary
   });
 };
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const bootNow = new Date();
+const initialCurrent = {
+  todayISO: `${bootNow.getFullYear()}-${pad2(bootNow.getMonth() + 1)}-${pad2(bootNow.getDate())}`,
+  month: `${bootNow.getFullYear()}-${pad2(bootNow.getMonth() + 1)}`,
+  year: bootNow.getFullYear(),
+  monthNumber: bootNow.getMonth() + 1,
+  day: bootNow.getDate(),
+};
+const mockCurrent = { ...initialCurrent };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockCurrent }));
+
+let dashClient: QueryClient;
+const dashUi = () => (
+  <QueryClientProvider client={dashClient}>
+    <ThemeProvider>
+      <DashboardScreen />
+    </ThemeProvider>
+  </QueryClientProvider>
+);
 const renderDashboard = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <DashboardScreen />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  dashClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(dashUi());
 };
 
 const nested = (income: number, expenses: number, available: number, extra: any = {}) => ({
@@ -66,6 +80,7 @@ const nested = (income: number, expenses: number, available: number, extra: any 
 describe('DashboardScreen', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    Object.assign(mockCurrent, initialCurrent);
     await resetOutboxForTests();
   });
 
@@ -258,5 +273,19 @@ describe('DashboardScreen', () => {
     renderDashboard();
     expect(await screen.findByText('+US$ 9,876,543,210.49')).toBeTruthy();
     expect(screen.getByText('1%')).toBeTruthy();
+  });
+
+  it('follows the calendar month in the header and the recent movements query (S5)', async () => {
+    Object.assign(mockCurrent, { todayISO: '2026-10-31', month: '2026-10', year: 2026, monthNumber: 10, day: 31 });
+    mockApi({ summary: nested(2000, 500, 1500), transactions: [] });
+    const { rerender } = renderDashboard();
+    expect(await screen.findByText('Octubre 2026')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/transactions', { params: { year: 2026, month: 10 } });
+
+    Object.assign(mockCurrent, { todayISO: '2026-11-01', month: '2026-11', year: 2026, monthNumber: 11, day: 1 });
+    rerender(dashUi());
+
+    expect(await screen.findByText('Noviembre 2026')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/transactions', { params: { year: 2026, month: 11 } });
   });
 });

@@ -25,6 +25,9 @@ jest.mock('../../services/creditCards.service', () => ({
 
 const svc = creditCardsService as jest.Mocked<typeof creditCardsService>;
 
+const mockToday = { todayISO: '2027-01-01', month: '2027-01', year: 2027, monthNumber: 1, day: 1 };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockToday }));
+
 const visa = {
   id: 'c1', banco: 'Santander', nombreTarjeta: 'Visa Oro', tasaAnual: 24, saldoActual: '200.00',
   lineaCredito: '1000.00', fechaCorte: '15', fechaPago: '5', tipoPago: 'full',
@@ -53,6 +56,7 @@ describe('TarjetasScreen', () => {
   let alert: jest.SpyInstance;
   beforeEach(async () => {
     jest.clearAllMocks();
+    mockToday.todayISO = '2027-01-01';
     await resetOutboxForTests();
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
@@ -139,6 +143,42 @@ describe('TarjetasScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('TarjetaForm', undefined);
     fireEvent.press(screen.getByText('Santander'));
     expect(mockNavigate).toHaveBeenCalledWith('TarjetaForm', { card: visa });
+  });
+
+  describe('payday countdown (S6)', () => {
+    it('counts the days until the payment day from today', async () => {
+      svc.getAll.mockResolvedValue([visa] as any); // payday 5
+      renderScreen();
+      expect(await screen.findByText('Pago en 4d')).toBeTruthy();
+    });
+
+    it('shows "Pago hoy" on the payment day instead of pushing it to next month', async () => {
+      mockToday.todayISO = '2027-01-05';
+      svc.getAll.mockResolvedValue([visa] as any);
+      renderScreen();
+      expect(await screen.findByText('Pago hoy')).toBeTruthy();
+      expect(screen.queryByText(/^Pago en \d+d$/)).toBeNull();
+    });
+
+    it('moves to next month once payday passed', async () => {
+      mockToday.todayISO = '2027-01-31';
+      svc.getAll.mockResolvedValue([
+        { ...visa, id: 'c30', nombreTarjeta: 'Treinta', fechaPago: '30' },
+        { ...visa, id: 'c2', nombreTarjeta: 'Dos', fechaPago: '2' },
+      ] as any);
+      renderScreen();
+      expect(await screen.findByText('Pago en 28d')).toBeTruthy(); // Feb 28 2027
+      expect(screen.getByText('Pago en 2d')).toBeTruthy(); // Feb 2
+    });
+
+    it('clamps a 31st payday to the last day of a shorter month', async () => {
+      mockToday.todayISO = '2027-02-01';
+      svc.getAll.mockResolvedValue([
+        { ...visa, id: 'c31', nombreTarjeta: 'Treinta y uno', fechaPago: '31' },
+      ] as any);
+      renderScreen();
+      expect(await screen.findByText('Pago en 27d')).toBeTruthy(); // Feb 28, not Mar 3
+    });
   });
 
   describe('delete', () => {

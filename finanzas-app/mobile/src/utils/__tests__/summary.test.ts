@@ -62,6 +62,16 @@ describe('toMonthlySummary — real month block', () => {
     expect(result.monthSpent).toBe(1250);
   });
 
+  it('reports the month and year in Havana, not UTC (S3)', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-11-01T02:00:00Z'));
+    try {
+      // 22:00 on Oct 31 in Havana; UTC already says November.
+      expect(toMonthlySummary({ budget: {} })).toMatchObject({ month: 10, year: 2026 });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('leaves month fields undefined when the backend block is absent (fallback)', () => {
     const result = toMonthlySummary({
       budget: { totalIncome: 1000, totalExpenses: 600, available: 400 },

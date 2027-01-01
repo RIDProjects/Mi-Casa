@@ -24,6 +24,18 @@ jest.mock('../../services/transactions.service', () => ({
 
 const svc = transactionsService as jest.Mocked<typeof transactionsService>;
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const bootNow = new Date();
+const initialCurrent = {
+  todayISO: `${bootNow.getFullYear()}-${pad2(bootNow.getMonth() + 1)}-${pad2(bootNow.getDate())}`,
+  month: `${bootNow.getFullYear()}-${pad2(bootNow.getMonth() + 1)}`,
+  year: bootNow.getFullYear(),
+  monthNumber: bootNow.getMonth() + 1,
+  day: bootNow.getDate(),
+};
+const mockCurrent = { ...initialCurrent };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockCurrent }));
+
 const MONTH_NAMES = [
   'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
   'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre',
@@ -48,22 +60,24 @@ const groceries = {
 };
 
 let client: QueryClient;
+const ui = () => (
+  <QueryClientProvider client={client}>
+    <ThemeProvider>
+      <MovimientosScreen />
+    </ThemeProvider>
+  </QueryClientProvider>
+);
 const renderScreen = () => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   jest.spyOn(client, 'invalidateQueries');
-  return render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <MovimientosScreen />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  return render(ui());
 };
 
 describe('MovimientosScreen', () => {
   let alert: jest.SpyInstance;
   beforeEach(async () => {
     jest.clearAllMocks();
+    Object.assign(mockCurrent, initialCurrent);
     await resetOutboxForTests();
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
   });
@@ -220,6 +234,47 @@ describe('MovimientosScreen', () => {
       fireEvent.press(screen.getByLabelText('Eliminar movimiento'));
       alert.mock.calls[0][2].find((b: any) => b.text === 'Eliminar').onPress();
       await waitFor(() => expect(alert).toHaveBeenCalledWith('Error', 'No encontrada'));
+    });
+  });
+
+  describe('current month rollover (S5)', () => {
+    const setMonth = (year: number, monthNumber: number, day: number) => {
+      const m = String(monthNumber).padStart(2, '0');
+      mockCurrent.todayISO = `${year}-${m}-${String(day).padStart(2, '0')}`;
+      mockCurrent.month = `${year}-${m}`;
+      mockCurrent.year = year;
+      mockCurrent.monthNumber = monthNumber;
+      mockCurrent.day = day;
+    };
+
+    it('follows the new month when the calendar month changes while the screen stays open', async () => {
+      setMonth(2026, 10, 31);
+      svc.getByMonth.mockResolvedValue([]);
+      const { rerender } = renderScreen();
+      await waitFor(() => expect(svc.getByMonth).toHaveBeenCalledWith(2026, 10));
+      expect(await screen.findByText('Octubre')).toBeTruthy();
+
+      setMonth(2026, 11, 1);
+      rerender(ui());
+
+      await waitFor(() => expect(svc.getByMonth).toHaveBeenCalledWith(2026, 11));
+      expect(await screen.findByText('Noviembre')).toBeTruthy();
+    });
+
+    it('keeps the month the user navigated to after the calendar month changes', async () => {
+      setMonth(2026, 10, 31);
+      svc.getByMonth.mockResolvedValue([]);
+      const { rerender } = renderScreen();
+      expect(await screen.findByText('Octubre')).toBeTruthy();
+      fireEvent.press(screen.getByLabelText('Mes anterior'));
+      await waitFor(() => expect(svc.getByMonth).toHaveBeenCalledWith(2026, 9));
+      expect(await screen.findByText('Septiembre')).toBeTruthy();
+
+      setMonth(2026, 11, 1);
+      rerender(ui());
+
+      expect(screen.getByText('Septiembre')).toBeTruthy();
+      expect(svc.getByMonth).not.toHaveBeenCalledWith(2026, 11);
     });
   });
 });

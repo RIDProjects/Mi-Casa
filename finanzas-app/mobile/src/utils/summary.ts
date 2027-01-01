@@ -1,4 +1,5 @@
 import { MonthlySummary } from '../types';
+import { havanaDateParts } from './dates';
 
 const num = (value: unknown): number => Number(value) || 0;
 
@@ -8,7 +9,8 @@ const num = (value: unknown): number => Number(value) || 0;
  * every field undefined and the screen stuck on zeros.
  */
 export function toMonthlySummary(raw: any): MonthlySummary {
-  const now = new Date();
+  // The summary describes the current month in Havana, not the device's UTC month (S3).
+  const { year, month } = havanaDateParts();
   const totalIngresos = num(raw?.budget?.totalIncome);
   const totalGastos = num(raw?.budget?.totalExpenses);
   const balance = raw?.budget?.available != null
@@ -24,8 +26,8 @@ export function toMonthlySummary(raw: any): MonthlySummary {
     : undefined;
 
   return {
-    month: now.getMonth() + 1,
-    year: now.getFullYear(),
+    month,
+    year,
     totalIngresos,
     totalGastos,
     balance,
