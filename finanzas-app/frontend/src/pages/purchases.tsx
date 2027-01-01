@@ -14,6 +14,7 @@ import { useCurrencyFormatter, toLocalAmount } from '../lib/currency';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { SortableTh } from '../components/ui/SortableTh';
 import { useTableSort } from '../hooks/useTableSort';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 
 const defaultItemForm = { name: '', quantity: 1, unitPrice: 0, currency: '', lugar: '' };
 
@@ -26,9 +27,7 @@ export default function PurchasesPage() {
   const canCreate = hasPermission('purchases', 'create');
   const canDelete = hasPermission('purchases', 'delete');
 
-  const now = new Date();
-  const [year, setYear]                       = useState(now.getFullYear());
-  const [month, setMonth]                     = useState(now.getMonth() + 1);
+  const { year, month, setYear, setMonth } = useVisibleMonth();
   const [showItemModal, setShowItemModal]     = useState(false);
   const [editItem, setEditItem]               = useState<any>(null);
   const [itemForm, setItemForm]               = useState<any>(defaultItemForm);
@@ -45,24 +44,40 @@ export default function PurchasesPage() {
   const items: any[] = selectedList?.items ?? [];
   const budget = Number(selectedList?.budget) || 0;
 
-  const toLocal = (amount: number, currencyCode: string | null | undefined): number =>
+  const toLocal = (amount: number, currencyCode: string | null | undefined): number | null =>
     toLocalAmount(amount, currencyCode, localCurrency?.currencyCode, rates);
-  const hasRate = (currencyCode: string | null | undefined): boolean =>
-    !!currencyCode && currencyCode !== localCurrency?.currencyCode && !!rates[currencyCode];
+
+  // S7/S8: the row total always prefers the backend-stored `amountLocal`
+  // snapshot (frozen at the item's date) over today's rates. Only rows with a
+  // NULL snapshot keep the read-time fallback; a missing rate excludes the
+  // line (never treated as 1) and is flagged below.
+  const itemLocalTotal = (item: any): number | null => {
+    if (item?.amountLocal !== null && item?.amountLocal !== undefined && item?.amountLocal !== '') {
+      const stored = Number(item.amountLocal);
+      if (Number.isFinite(stored)) return stored;
+    }
+    return toLocal(Number(item.quantity || 0) * Number(item.unitPrice || 0), item.currency);
+  };
+  const missingRateCodes = Array.from(new Set(
+    items.filter(i => itemLocalTotal(i) === null).map(i => i.currency).filter(Boolean),
+  )).sort() as string[];
 
   // Sortable by column. Totals are compared in the local currency; the biggest line comes first.
-  const lineTotalLocal = (i: any) => toLocal(Number(i.quantity || 0) * Number(i.unitPrice || 0), i.currency);
+  const lineTotalLocal = (i: any) => itemLocalTotal(i);
   const { sorted: sortedItems, sort, toggle } = useTableSort<any>(items, {
     name: (i: any) => i.name,
     quantity: (i: any) => i.quantity,
-    unitPrice: (i: any) => toLocal(Number(i.unitPrice || 0), i.currency),
+    unitPrice: (i: any) => {
+      const total = itemLocalTotal(i);
+      if (total == null) return null;
+      const quantity = Number(i.quantity || 0);
+      return quantity > 0 ? total / quantity : total;
+    },
     total: lineTotalLocal,
     place: (i: any) => i.lugar ?? '',
   }, { key: 'total', dir: 'desc' });
 
-  const totalInLocal = items.reduce((s, i) => {
-    return s + toLocal(Number(i.quantity || 0) * Number(i.unitPrice || 0), i.currency);
-  }, 0);
+  const totalInLocal = items.reduce((s, i) => s + (itemLocalTotal(i) ?? 0), 0);
 
   const remaining = budget > 0 ? budget - totalInLocal : null;
 
@@ -70,7 +85,7 @@ export default function PurchasesPage() {
     const map: Record<string, number> = {};
     items.forEach(i => {
       const l = i.lugar?.trim() || 'Sin especificar';
-      map[l] = (map[l] ?? 0) + toLocal(Number(i.quantity || 0) * Number(i.unitPrice || 0), i.currency);
+      map[l] = (map[l] ?? 0) + (itemLocalTotal(i) ?? 0);
     });
     return Object.entries(map)
       .sort((a, b) => b[1] - a[1])
@@ -154,6 +169,11 @@ export default function PurchasesPage() {
     return currencies.find(c => c.currencyCode === code)?.symbol ?? code;
   };
 
+  const previewCurrency = itemForm.currency || localCurrency?.currencyCode;
+  const previewTotal = Number(itemForm.quantity) * Number(itemForm.unitPrice);
+  const previewLocal = toLocal(previewTotal, previewCurrency);
+  const previewIsForeign = !!previewCurrency && previewCurrency !== localCurrency?.currencyCode;
+
   if (isLoading) return (
     <Layout>
       <div className="space-y-4">
@@ -236,6 +256,12 @@ export default function PurchasesPage() {
               </span>
             )}
           </div>
+          {missingRateCodes.length > 0 && (
+            <div role="alert" className="flex items-center gap-2 px-4 py-2 border-b border-outline-variant bg-surface-container text-warn-ink text-xs">
+              <AlertTriangle size={14} />
+              <span>Sin tasa de cambio para {missingRateCodes.join(', ')}: esos productos no se suman al total.</span>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead className="bg-surface-container-low font-label-upper text-label-upper text-on-surface-variant">
@@ -259,8 +285,8 @@ export default function PurchasesPage() {
                   sortedItems.map((item: any) => {
                     const lineTotal = Number(item.quantity || 0) * Number(item.unitPrice || 0);
                     const sym = getCurrencySymbol(item.currency);
-                    const localTotalLine = toLocal(lineTotal, item.currency);
-                    const showConverted = hasRate(item.currency);
+                    const localTotalLine = itemLocalTotal(item);
+                    const showConverted = localTotalLine != null && !!item.currency && item.currency !== localCurrency?.currencyCode;
                     return (
                       <tr key={item.id} className="hover:bg-surface-gray">
                         <td className="px-3 py-2 font-medium text-on-surface">{item.name}</td>
@@ -271,7 +297,10 @@ export default function PurchasesPage() {
                         <td className="px-3 py-2 text-right font-semibold text-on-surface">
                           <div>{sym}{fmt(lineTotal)}</div>
                           {showConverted && (
-                            <div className="text-[10px] text-outline font-normal">≈ {cfmt(localTotalLine)}</div>
+                            <div className="text-[10px] text-outline font-normal">≈ {cfmt(localTotalLine as number)}</div>
+                          )}
+                          {localTotalLine == null && (
+                            <div className="text-[10px] text-outline font-normal">Sin tasa</div>
                           )}
                         </td>
                         <td className="px-3 py-2 text-on-surface-variant text-xs">{item.lugar || '—'}</td>
@@ -436,11 +465,14 @@ export default function PurchasesPage() {
               <div>
                 <label className="label">Total</label>
                 <div className="input bg-surface-container-low text-on-surface font-semibold">
-                  {getCurrencySymbol(itemForm.currency || localCurrency?.currencyCode)}{fmt(Number(itemForm.quantity) * Number(itemForm.unitPrice))}
-                  {hasRate(itemForm.currency) && (
+                  {getCurrencySymbol(previewCurrency)}{fmt(previewTotal)}
+                  {previewIsForeign && previewLocal != null && (
                     <span className="ml-2 text-xs text-outline font-normal">
-                      ≈ {cfmt(toLocal(Number(itemForm.quantity) * Number(itemForm.unitPrice), itemForm.currency))}
+                      ≈ {cfmt(previewLocal)}
                     </span>
+                  )}
+                  {previewIsForeign && previewLocal == null && (
+                    <span className="ml-2 text-xs text-outline font-normal">Sin tasa</span>
                   )}
                 </div>
               </div>

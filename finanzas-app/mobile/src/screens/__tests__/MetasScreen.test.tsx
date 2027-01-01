@@ -89,6 +89,19 @@ describe('MetasScreen', () => {
     expect(screen.getAllByText(/^Faltan /)).toHaveLength(2);
   });
 
+  it('computes the target month from the Havana creation date (S3, S6)', async () => {
+    mockGet.mockResolvedValue({
+      data: [
+        // 23:30 on Jan 31 in Havana; UTC already says Feb 1, so UTC month + 1 would be March.
+        goal({ id: 'g1', nombre: 'Auto', mesesParaAhorrarla: 1, createdAt: '2027-02-01T04:30:00.000Z' }),
+        // Jan 31 + 1 month is clamped to Feb 28, never March.
+        goal({ id: 'g2', nombre: 'Moto', mesesParaAhorrarla: 1, createdAt: '2027-01-31T17:00:00.000Z' }),
+      ],
+    });
+    renderMetas();
+    expect(await screen.findAllByText('Faltan US$ 750.00 · feb 2027')).toHaveLength(2);
+  });
+
   it('shows the summary, ring and goal cards', async () => {
     mockGet.mockResolvedValue({
       data: [

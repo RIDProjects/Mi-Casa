@@ -212,6 +212,26 @@ export class BudgetService {
   }
 
   /**
+   * Monthly income in local currency, converting each source exactly like
+   * computeSummary/toLocalMonthly: missing-rate sources are left out (never
+   * counted as 1), and without rates the amounts are kept as is.
+   */
+  private totalMonthlyIncomeLocal(
+    budget: Budget,
+    rates?: Record<string, number | null>,
+  ): number {
+    return (
+      budget.incomeSources?.reduce((sum, income) => {
+        const monthly = this.toLocalMonthly(
+          { ...income, periodicity: Periodicity.MONTHLY },
+          rates,
+        );
+        return sum + (monthly ?? 0);
+      }, 0) ?? 0
+    );
+  }
+
+  /**
    * Live basis for the emergency fund: fixed expenses as monthly lines plus the
    * budget's emergency fund months. Reads the repository directly so it has none
    * of the notification side effects of findByHouse/findOne.
@@ -695,7 +715,8 @@ export class BudgetService {
       relations: ['incomeSources'],
     });
     if (!budget) throw new NotFoundException('Presupuesto no encontrado');
-    const totalMonthlyIncome = budget.incomeSources?.reduce((s, i) => s + Number(i.amount), 0) ?? 0;
+    const rates = await this.getRates(houseId);
+    const totalMonthlyIncome = this.totalMonthlyIncomeLocal(budget, rates);
     if (totalMonthlyIncome === 0) throw new BadRequestException('El presupuesto no tiene ingresos registrados');
     const multiplier = budget.fiMultiplier != null ? Number(budget.fiMultiplier) : DEFAULT_FI_MULTIPLIER;
     const fiTarget = Math.round(totalMonthlyIncome * multiplier * 100) / 100;
@@ -751,7 +772,8 @@ export class BudgetService {
         relations: ['incomeSources'],
       });
       if (!budget) return;
-      const totalMonthlyIncome = budget.incomeSources?.reduce((s, i) => s + Number(i.amount), 0) ?? 0;
+      const rates = await this.getRates(houseId);
+      const totalMonthlyIncome = this.totalMonthlyIncomeLocal(budget, rates);
       if (totalMonthlyIncome === 0) return;
       const multiplier = budget.fiMultiplier != null ? Number(budget.fiMultiplier) : DEFAULT_FI_MULTIPLIER;
       await this.syncFiGoal(houseId, Math.round(totalMonthlyIncome * multiplier * 100) / 100);
@@ -783,7 +805,8 @@ export class BudgetService {
         relations: ['incomeSources'],
       });
       if (!budget) return;
-      const totalMonthlyIncome = budget.incomeSources?.reduce((s, i) => s + Number(i.amount), 0) ?? 0;
+      const rates = await this.getRates(houseId);
+      const totalMonthlyIncome = this.totalMonthlyIncomeLocal(budget, rates);
       if (totalMonthlyIncome === 0) return;
       const multiplier = budget.fiMultiplier != null ? Number(budget.fiMultiplier) : DEFAULT_FI_MULTIPLIER;
       const fiTarget = Math.round(totalMonthlyIncome * multiplier * 100) / 100;

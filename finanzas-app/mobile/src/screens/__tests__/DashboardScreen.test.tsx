@@ -45,15 +45,29 @@ const mockApi = ({ summary, notifications = [], cards = [], cuotas = [], summary
   });
 };
 
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const bootNow = new Date();
+const initialCurrent = {
+  todayISO: `${bootNow.getFullYear()}-${pad2(bootNow.getMonth() + 1)}-${pad2(bootNow.getDate())}`,
+  month: `${bootNow.getFullYear()}-${pad2(bootNow.getMonth() + 1)}`,
+  year: bootNow.getFullYear(),
+  monthNumber: bootNow.getMonth() + 1,
+  day: bootNow.getDate(),
+};
+const mockCurrent = { ...initialCurrent };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockCurrent }));
+
+let dashClient: QueryClient;
+const dashUi = () => (
+  <QueryClientProvider client={dashClient}>
+    <ThemeProvider>
+      <DashboardScreen />
+    </ThemeProvider>
+  </QueryClientProvider>
+);
 const renderDashboard = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <DashboardScreen />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  dashClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(dashUi());
 };
 
 const nested = (income: number, expenses: number, available: number, extra: any = {}) => ({
@@ -66,6 +80,7 @@ const nested = (income: number, expenses: number, available: number, extra: any 
 describe('DashboardScreen', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
+    Object.assign(mockCurrent, initialCurrent);
     await resetOutboxForTests();
   });
 
@@ -220,10 +235,95 @@ describe('DashboardScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('Vencimientos');
   });
 
+  it('uses the real month remaining in the hero instead of the planned surplus (S2, S3)', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 0, remaining: 1000 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('+US$ 1,000.00')).toBeTruthy();
+    expect(screen.queryByText('+US$ 400.00')).toBeNull();
+    expect(screen.queryByText('US$ 600.00')).toBeNull();
+    expect(screen.getAllByText('US$ 1,000.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('US$ 0.00')).toBeTruthy();
+  });
+
+  it('shows real month income and spent on the Ingresos/Gastos cards instead of the plan (S10)', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 250, remaining: 750 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('Ingresos')).toBeTruthy();
+    expect(screen.getByText('Gastos')).toBeTruthy();
+    expect(screen.getByText('US$ 250.00')).toBeTruthy();
+    expect(screen.queryByText('US$ 600.00')).toBeNull();
+    expect(screen.getByText('Tasa de ahorro 75.0%')).toBeTruthy();
+  });
+
+  it('uses real month values in Ingresos vs Gastos and the advisory (S10)', async () => {
+    mockApi({
+      summary: nested(1000, 200, 800, {
+        month: { income: 1000, spent: 1250, remaining: -250 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('Ingresos vs Gastos')).toBeTruthy();
+    expect(screen.getByText('100% usado')).toBeTruthy();
+    expect(screen.getByText('Ingresos: US$ 1,000.00')).toBeTruthy();
+    expect(screen.getByText('Gastos: US$ 1,250.00')).toBeTruthy();
+    expect(screen.getByText('Estás gastando más de lo que ingresas este mes.')).toBeTruthy();
+  });
+
+  it('labels fallback plan values as plan when the backend has no real month block (S10)', async () => {
+    mockApi({ summary: nested(1000, 600, 400) });
+    renderDashboard();
+    expect(await screen.findByText('Ingresos (plan)')).toBeTruthy();
+    expect(screen.getByText('Gastos (plan)')).toBeTruthy();
+    expect(screen.getByText('Ingresos vs Gastos (plan)')).toBeTruthy();
+  });
+
+  it('lowers the hero amount as real spending grows', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 250, remaining: 750 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('+US$ 750.00')).toBeTruthy();
+  });
+
+  it('keeps the overspent state when real month remaining is negative (S6)', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 1250, remaining: -250 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('Te pasaste este mes')).toBeTruthy();
+    expect(screen.getByText('US$ -250.00')).toBeTruthy();
+  });
+
   it('renders very large amounts', async () => {
     mockApi({ summary: nested(9999999999.99, 123456789.5, 9876543210.49) });
     renderDashboard();
     expect(await screen.findByText('+US$ 9,876,543,210.49')).toBeTruthy();
     expect(screen.getByText('1%')).toBeTruthy();
+  });
+
+  it('follows the calendar month in the header and the recent movements query (S5)', async () => {
+    Object.assign(mockCurrent, { todayISO: '2026-10-31', month: '2026-10', year: 2026, monthNumber: 10, day: 31 });
+    mockApi({ summary: nested(2000, 500, 1500), transactions: [] });
+    const { rerender } = renderDashboard();
+    expect(await screen.findByText('Octubre 2026')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/transactions', { params: { year: 2026, month: 10 } });
+
+    Object.assign(mockCurrent, { todayISO: '2026-11-01', month: '2026-11', year: 2026, monthNumber: 11, day: 1 });
+    rerender(dashUi());
+
+    expect(await screen.findByText('Noviembre 2026')).toBeTruthy();
+    expect(mockGet).toHaveBeenCalledWith('/transactions', { params: { year: 2026, month: 11 } });
   });
 });

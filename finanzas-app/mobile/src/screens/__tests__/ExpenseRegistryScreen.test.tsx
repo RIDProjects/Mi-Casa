@@ -19,6 +19,10 @@ jest.mock('../../services/household-expenses.service', () => ({
 
 const mockGetMonth = householdExpensesService.getMonth as jest.Mock;
 
+const mockCurrent = { todayISO: '2026-10-31', month: '2026-10', year: 2026, monthNumber: 10, day: 31 };
+const initialCurrent = { ...mockCurrent };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockCurrent }));
+
 const month = (over: any = {}) => ({
   month: '2026-10',
   monedaLocal: 'USD',
@@ -39,19 +43,24 @@ const month = (over: any = {}) => ({
   ...over,
 });
 
+let registryClient: QueryClient;
+const registryUi = () => (
+  <QueryClientProvider client={registryClient}>
+    <ThemeProvider>
+      <ExpenseRegistryScreen />
+    </ThemeProvider>
+  </QueryClientProvider>
+);
 const renderRegistry = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <ExpenseRegistryScreen />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  registryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(registryUi());
 };
 
 describe('ExpenseRegistryScreen', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.assign(mockCurrent, initialCurrent);
+  });
 
   it('shows the skeleton while loading', () => {
     mockGetMonth.mockImplementation(() => new Promise(() => {}));
@@ -168,6 +177,47 @@ describe('ExpenseRegistryScreen', () => {
       expect(await screen.findByText(/Salidas.*Comida.*Presupuesto/)).toBeTruthy();
       expect(screen.queryByTestId('outings-budget-bar')).toBeNull();
       expect(screen.queryByTestId('outings-exceeded-alert')).toBeNull();
+    });
+  });
+
+  describe('current month rollover (S5)', () => {
+    const setMonth = (year: number, monthNumber: number, day: number) => {
+      const m = String(monthNumber).padStart(2, '0');
+      mockCurrent.todayISO = `${year}-${m}-${String(day).padStart(2, '0')}`;
+      mockCurrent.month = `${year}-${m}`;
+      mockCurrent.year = year;
+      mockCurrent.monthNumber = monthNumber;
+      mockCurrent.day = day;
+    };
+
+    it('follows the new month when the calendar month changes while the screen stays open', async () => {
+      setMonth(2026, 10, 31);
+      mockGetMonth.mockResolvedValue(month());
+      const { rerender } = renderRegistry();
+      await waitFor(() => expect(mockGetMonth).toHaveBeenCalledWith('2026-10'));
+      expect(await screen.findByText('Octubre')).toBeTruthy();
+
+      setMonth(2026, 11, 1);
+      rerender(registryUi());
+
+      await waitFor(() => expect(mockGetMonth).toHaveBeenCalledWith('2026-11'));
+      expect(await screen.findByText('Noviembre')).toBeTruthy();
+    });
+
+    it('keeps the month the user navigated to after the calendar month changes', async () => {
+      setMonth(2026, 10, 31);
+      mockGetMonth.mockResolvedValue(month());
+      const { rerender } = renderRegistry();
+      expect(await screen.findByText('Octubre')).toBeTruthy();
+      fireEvent.press(screen.getByLabelText('Mes anterior'));
+      await waitFor(() => expect(mockGetMonth).toHaveBeenCalledWith('2026-09'));
+      expect(await screen.findByText('Septiembre')).toBeTruthy();
+
+      setMonth(2026, 11, 1);
+      rerender(registryUi());
+
+      expect(screen.getByText('Septiembre')).toBeTruthy();
+      expect(mockGetMonth).not.toHaveBeenCalledWith('2026-11');
     });
   });
 });

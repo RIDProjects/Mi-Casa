@@ -15,7 +15,8 @@ import { SortableTh } from '../components/ui/SortableTh';
 import { useTableSort } from '../hooks/useTableSort';
 
 import { fmt, MONTH_NAMES } from '../lib/format';
-import { todayLocalISO } from '../lib/dates';
+import { defaultDateForMonth, toDateInputValue, todayLocalISO } from '../lib/dates';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 
 // Household expenses are only outings now: market purchases live in the shopping list
 // and every other expense is a Movimiento.
@@ -26,9 +27,9 @@ const CAT_COLORS: Record<string, string> = {
   Salidas: 'bg-pink-100 text-pink-800 dark:bg-pink-900/40 dark:text-pink-300',
 };
 
-function buildDefaultForm(monedaLocal: string) {
+function buildDefaultForm(monedaLocal: string, year?: number, month?: number) {
   return {
-    fecha:       todayLocalISO(),
+    fecha:       year && month ? defaultDateForMonth(year, month) : todayLocalISO(),
     descripcion: '',
     categoria:   'Salidas' as Category,
     monto:       '',
@@ -190,9 +191,7 @@ function OutingsBudgetHeader({ outings, fmtLocal }: { outings: any; fmtLocal: (n
 
 export default function RegistroGastosPage() {
   const qc = useQueryClient();
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const { year, month, setYear, setMonth } = useVisibleMonth();
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
 
@@ -201,7 +200,7 @@ export default function RegistroGastosPage() {
   const localCurrency = currencies.find(c => c.isLocal);
   const monedaLocal = localCurrency?.currencyCode ?? '';
 
-  const [form, setForm] = useState<any>(() => buildDefaultForm(monedaLocal));
+  const [form, setForm] = useState<any>(() => buildDefaultForm(monedaLocal, year, month));
 
   const monthStr = `${year}-${String(month).padStart(2, '0')}`;
   const qKey = ['household-expenses', monthStr];
@@ -236,7 +235,14 @@ export default function RegistroGastosPage() {
   };
 
   const createMut = useMutation((d: any) => householdExpensesAPI.create(d), {
-    onSuccess: (res: any) => { toast.success('Gasto registrado'); notifyOverBudget(res); setShowModal(false); setForm(buildDefaultForm(monedaLocal)); qc.invalidateQueries(qKey); },
+    onSuccess: (res: any, dto: any) => {
+      toast.success('Gasto registrado');
+      notifyOverBudget(res);
+      setShowModal(false);
+      setForm(buildDefaultForm(monedaLocal, year, month));
+      qc.invalidateQueries(qKey);
+      if (dto?.mes && dto.mes !== monthStr) qc.invalidateQueries(['household-expenses', dto.mes]);
+    },
     onError: (e: any) => { toast.error(e?.response?.data?.message || 'Error'); },
   });
 
@@ -254,14 +260,14 @@ export default function RegistroGastosPage() {
   const nextMonth = () => { if (month === 12) { setMonth(1); setYear(y => y + 1); } else setMonth(m => m + 1); };
 
   const openNew = (categoria: Category) => {
-    setForm({ ...buildDefaultForm(monedaLocal), categoria });
+    setForm({ ...buildDefaultForm(monedaLocal, year, month), categoria });
     setEditItem(null);
     setShowModal(true);
   };
 
   const handleEdit = (item: any) => {
     setForm({
-      fecha:       item.fecha,
+      fecha:       toDateInputValue(item.fecha),
       descripcion: item.descripcion,
       categoria:   item.categoria,
       monto:       item.monto ?? item.montoCUP,
@@ -293,7 +299,8 @@ export default function RegistroGastosPage() {
     if (!form.monto || Number(form.monto) <= 0) { toast.error('Ingresa un monto válido'); return; }
     const moneda = form.moneda || monedaLocal;
     if (!moneda) { toast.error('Selecciona una moneda'); return; }
-    const dto = { ...form, moneda, monto: Number(form.monto), mes: monthStr };
+    const fecha = toDateInputValue(form.fecha);
+    const dto = { ...form, fecha, moneda, monto: Number(form.monto), mes: fecha.slice(0, 7) };
     editItem ? updateMut.mutate(dto) : createMut.mutate(dto);
   };
 
@@ -326,13 +333,13 @@ export default function RegistroGastosPage() {
 
       {/* Month navigator */}
       <div className="flex items-center justify-center gap-4 mb-6">
-        <button onClick={prevMonth} className="p-2 rounded-lg hover:bg-surface-variant transition-colors">
+        <button onClick={prevMonth} aria-label="Mes anterior" className="p-2 rounded-lg hover:bg-surface-variant transition-colors">
           <ChevronLeft size={20} className="text-on-surface-variant" />
         </button>
         <span className="text-lg font-semibold text-on-surface min-w-[180px] text-center">
           {MONTH_NAMES[month - 1]} {year}
         </span>
-        <button onClick={nextMonth} className="p-2 rounded-lg hover:bg-surface-variant transition-colors">
+        <button onClick={nextMonth} aria-label="Mes siguiente" className="p-2 rounded-lg hover:bg-surface-variant transition-colors">
           <ChevronRight size={20} className="text-on-surface-variant" />
         </button>
       </div>

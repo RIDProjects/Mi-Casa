@@ -96,6 +96,12 @@ export default function AddDebtScreen() {
   const [amount, setAmount] = useState(existingDebt ? String(existingDebt.amount) : '');
   const [note, setNote] = useState(existingDebt?.note ?? '');
   const [priority, setPriority] = useState<DebtPriority>(existingDebt?.priority ?? 'media');
+  const [monthlyPayment, setMonthlyPayment] = useState(
+    existingDebt?.monthlyPayment != null ? String(existingDebt.monthlyPayment) : '',
+  );
+  const [paymentDay, setPaymentDay] = useState(
+    existingDebt?.paymentDay != null ? String(existingDebt.paymentDay) : '',
+  );
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ['debts'] });
@@ -159,6 +165,26 @@ export default function AddDebtScreen() {
       return;
     }
 
+    let parsedMonthlyPayment: number | undefined;
+    if (debtType === 'i_owe' && monthlyPayment.trim()) {
+      const value = parseFloat(monthlyPayment.trim().replace(',', '.'));
+      if (isNaN(value) || value <= 0) {
+        Alert.alert('Abono inválido', 'Ingresa un abono mensual mayor a cero.');
+        return;
+      }
+      parsedMonthlyPayment = value;
+    }
+
+    let parsedPaymentDay: number | undefined;
+    if (debtType === 'i_owe' && paymentDay.trim()) {
+      const value = Number(paymentDay.trim());
+      if (!Number.isInteger(value) || value < 1 || value > 31) {
+        Alert.alert('Día de pago inválido', 'Ingresa un día entre 1 y 31.');
+        return;
+      }
+      parsedPaymentDay = value;
+    }
+
     const payload: CreateDebtDto = {
       personName: personName.trim(),
       amount: parsedAmount,
@@ -166,6 +192,9 @@ export default function AddDebtScreen() {
       type: debtType,
       // The priority only orders the debts I owe; what is owed to me never needs one.
       ...(debtType === 'i_owe' ? { priority } : {}),
+      // Fixed monthly abono + due day (S13): sent only when filled.
+      ...(debtType === 'i_owe' && parsedMonthlyPayment != null ? { monthlyPayment: parsedMonthlyPayment } : {}),
+      ...(debtType === 'i_owe' && parsedPaymentDay != null ? { paymentDay: parsedPaymentDay } : {}),
     };
 
     if (isEditing) {
@@ -243,6 +272,34 @@ export default function AddDebtScreen() {
                   })}
                 </View>
                 <Text style={styles.priorityHint}>Las de prioridad alta se cubren primero con lo que te deben; las bajas se presupuestan para después.</Text>
+              </View>
+            )}
+
+            {debtType === 'i_owe' && (
+              <View style={styles.priorityBlock}>
+                <TextField
+                  label="Abono mensual fijo"
+                  icon="repeat-outline"
+                  value={monthlyPayment}
+                  onChangeText={setMonthlyPayment}
+                  placeholder="Ej: 150.00"
+                  keyboardType="decimal-pad"
+                  editable={!isPending}
+                  returnKeyType="next"
+                />
+                <TextField
+                  label="Día de pago"
+                  icon="calendar-outline"
+                  value={paymentDay}
+                  onChangeText={setPaymentDay}
+                  placeholder="Ej: 15"
+                  keyboardType="number-pad"
+                  editable={!isPending}
+                  returnKeyType="done"
+                />
+                <Text style={styles.priorityHint}>
+                  Con el abono y el día de pago llenos, te recordaremos cada mes para que confirmes el pago.
+                </Text>
               </View>
             )}
 

@@ -21,7 +21,8 @@ import {
   HouseholdExpenseSaved,
 } from '../../types';
 import { GastosStackParamList } from '../../navigation/types';
-import { currentMonthLocal, isValidPastOrTodayISO, todayLocalISO, yesterdayLocalISO } from '../../utils/dates';
+import { isValidPastOrTodayISO, yesterdayLocalISO } from '../../utils/dates';
+import { useCurrentDate } from '../../hooks/useCurrentDate';
 import { resolveCurrency, formatMoney } from '../../utils/currency';
 import { useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
@@ -77,7 +78,10 @@ export default function AddHouseholdExpenseScreen() {
         .find((s) => s.id === expenseId)
     : undefined;
 
-  const monthStr = existingExpense?.mes ?? currentMonthLocal();
+  const { month: currentMonth, todayISO } = useCurrentDate();
+  // A new outing belongs to the Havana current month and follows it on rollover (S3, S5).
+  const monthStr = existingExpense?.mes ?? currentMonth;
+  const yesterdayISO = yesterdayLocalISO();
 
   // The month query already carries this house's currency picker options
   // (monedaLocal/monedas) — mobile has no direct houseId to call
@@ -101,12 +105,12 @@ export default function AddHouseholdExpenseScreen() {
   const [notas, setNotas] = useState(existingExpense?.notas ?? '');
   // Date of the outing: today, yesterday, or a typed day. An existing expense keeps its own date.
   type FechaMode = 'hoy' | 'ayer' | 'otra';
-  const initialFecha = existingExpense?.fecha ?? todayLocalISO();
+  const initialFecha = existingExpense?.fecha ?? todayISO;
   const [fechaMode, setFechaMode] = useState<FechaMode>(
-    initialFecha === todayLocalISO() ? 'hoy' : initialFecha === yesterdayLocalISO() ? 'ayer' : 'otra',
+    initialFecha === todayISO ? 'hoy' : initialFecha === yesterdayISO ? 'ayer' : 'otra',
   );
   const [fechaOtra, setFechaOtra] = useState(initialFecha);
-  const fecha = fechaMode === 'hoy' ? todayLocalISO() : fechaMode === 'ayer' ? yesterdayLocalISO() : fechaOtra.trim();
+  const fecha = fechaMode === 'hoy' ? todayISO : fechaMode === 'ayer' ? yesterdayISO : fechaOtra.trim();
 
   // The picked currency wins; until the user picks one, the house's local
   // currency applies (resolved once the month data loads).

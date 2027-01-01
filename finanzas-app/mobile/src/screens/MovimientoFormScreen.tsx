@@ -7,7 +7,8 @@ import { householdExpensesService } from '../services/household-expenses.service
 import { resolveCurrency } from '../utils/currency';
 import { PaymentMethod, TransactionPayload, TransactionType } from '../types';
 import { RootStackParamList } from '../navigation/types';
-import { parseLocalDate, todayLocalISO } from '../utils/dates';
+import { parseLocalDate } from '../utils/dates';
+import { useCurrentDate } from '../hooks/useCurrentDate';
 import { useThemedStyles } from '../theme/ThemeContext';
 import { fonts } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
@@ -136,6 +137,7 @@ export default function MovimientoFormScreen() {
 
   const existing = route.params?.transaction;
   const isEditing = !!existing;
+  const { month: currentMonth, todayISO } = useCurrentDate();
 
   const [tipo, setTipo] = useState<TransactionType>(existing?.tipo ?? 'gasto');
   const [concepto, setConcepto] = useState(existing?.concepto ?? '');
@@ -147,8 +149,8 @@ export default function MovimientoFormScreen() {
   // (the same source AddHouseholdExpenseScreen uses). Without them the picker
   // is hidden and the amount is sent in the local currency, as before.
   const { data: monthData } = useQuery({
-    queryKey: ['household-expenses', todayLocalISO().slice(0, 7)],
-    queryFn: () => householdExpensesService.getMonth(todayLocalISO().slice(0, 7)),
+    queryKey: ['household-expenses', currentMonth],
+    queryFn: () => householdExpensesService.getMonth(currentMonth),
   });
   const monedaLocal = monthData?.monedaLocal ?? '';
   const currencyCodes = (monthData?.monedas ?? []).map((m) => m.code);
@@ -158,7 +160,7 @@ export default function MovimientoFormScreen() {
   const categoryOptions = CATEGORIES.filter((c) => c !== 'Comida' || existing?.categoria === 'Comida');
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>(existing?.metodoPago ?? 'efectivo');
   const [nombreTarjeta, setNombreTarjeta] = useState(existing?.nombreTarjeta ?? '');
-  const [fecha, setFecha] = useState(existing?.fecha ? existing.fecha.split('T')[0] : todayLocalISO());
+  const [fecha, setFecha] = useState(existing?.fecha ? existing.fecha.split('T')[0] : todayISO);
   const [notas, setNotas] = useState(existing?.notas ?? '');
   const [errors, setErrors] = useState<FormErrors>({});
 

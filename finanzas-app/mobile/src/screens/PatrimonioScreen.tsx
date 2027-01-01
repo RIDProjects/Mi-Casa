@@ -2,7 +2,7 @@ import { View, Text, StyleSheet } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { netWorthService } from '../services/netWorth.service';
 import { NetWorthAsset, NetWorthHistoryPoint, NetWorthLiability } from '../types';
-import { currentMonthLocal } from '../utils/dates';
+import { useCurrentDate } from '../hooks/useCurrentDate';
 import { useMoney } from '../hooks/useMoney';
 import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
@@ -141,6 +141,8 @@ export default function PatrimonioScreen() {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const fmt = useMoney();
+  // Reactive Havana month so the month-over-month figure follows the calendar (S3, S5).
+  const { month: currentMonth } = useCurrentDate();
 
   const overview = useQuery({
     queryKey: ['net-worth'],
@@ -188,7 +190,7 @@ export default function PatrimonioScreen() {
   const cashTotal = sum(cash);
   const totalDebts = liabilities.reduce((total, l) => total + toNumber(l.monto), 0);
   const netWorth = toNumber(overview.data?.summary?.netWorth);
-  const monthChange = changeSinceLastMonth(netWorth, history.data ?? [], currentMonthLocal());
+  const monthChange = changeSinceLastMonth(netWorth, history.data ?? [], currentMonth);
   const isEmpty = assets.length === 0 && liabilities.length === 0;
 
   return (

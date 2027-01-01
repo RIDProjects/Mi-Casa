@@ -49,6 +49,10 @@ export interface Debt {
   paidAmount?: number;
   /** Share already paid of the original total, 0-100. */
   progress?: number;
+  /** Optional fixed monthly abono (S13). */
+  monthlyPayment?: number | null;
+  /** Optional due day 1-31 of the fixed monthly abono. */
+  paymentDay?: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -67,6 +71,10 @@ export interface CreateDebtDto {
   note?: string;
   type: DebtType;
   priority?: DebtPriority;
+  /** Optional fixed monthly abono (S13): with paymentDay set, the backend reminds every month. */
+  monthlyPayment?: number | null;
+  /** Optional due day 1-31 of the fixed monthly abono. */
+  paymentDay?: number | null;
 }
 
 export type DebtCoverageStatus = 'cubierta' | 'parcial' | 'pendiente';
@@ -365,6 +373,10 @@ export interface MonthlySummary {
   emergencyFund?: number;
   savingsRate?: number;
   currency?: string;
+  /** Real current-month block from GET /summary (additive, optional for older/cached responses). */
+  monthIncome?: number;
+  monthSpent?: number;
+  monthRemaining?: number;
 }
 
 // ─── Budget ──────────────────────────────────────────────────────────────────
@@ -507,6 +519,25 @@ export interface UpcomingBill {
   amount: number;
   dueDate: string;
   daysUntilDue: number;
+}
+
+// ─── Installment Reminders (S13) ────────────────────────────────────────────
+
+export type InstallmentObligationType = 'cuota' | 'loan' | 'debt' | 'card_minimum';
+export type InstallmentConfirmationStatus = 'pending' | 'confirmed' | 'dismissed';
+
+/** GET /installment-reminders/pending — one row per (obligation, month). */
+export interface InstallmentReminder {
+  id: string;
+  obligationType: InstallmentObligationType;
+  obligationId: string;
+  month: string;
+  label: string | null;
+  amountLocal: number;
+  status: InstallmentConfirmationStatus;
+  confirmedAt: string | null;
+  paymentReference: Record<string, any> | null;
+  createdAt?: string;
 }
 
 // ─── Notifications (in-app) ─────────────────────────────────────────────────

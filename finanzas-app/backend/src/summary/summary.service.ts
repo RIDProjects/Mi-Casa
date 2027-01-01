@@ -11,8 +11,9 @@ import { TransactionsService } from '../transactions/transactions.service';
 import { InvestmentsService } from '../investments/investments.service';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
 import { HouseholdExpensesService } from '../household-expenses/household-expenses.service';
+import { InstallmentRemindersService } from '../installment-reminders/installment-reminders.service';
 import { TransactionType } from '../database/entities/transaction.entity';
-import { clampDay, currentMonthInAppTimezone, daysBetween, todayInAppTimezone } from '../common/dates';
+import { clampDay, currentMonthInAppTimezone, daysBetween, shiftMonth, todayInAppTimezone } from '../common/dates';
 
 export interface UpcomingBill {
   type: string;
@@ -37,6 +38,7 @@ export class SummaryService {
     private readonly investmentsService: InvestmentsService,
     private readonly houseCurrenciesService: HouseCurrenciesService,
     private readonly householdExpensesService: HouseholdExpensesService,
+    private readonly installmentRemindersService: InstallmentRemindersService,
   ) {}
 
   // Next occurrence (today included) of a monthly due day, as YYYY-MM-DD.
@@ -152,6 +154,8 @@ export class SummaryService {
       currentMonth,
     );
 
+    const realMonth = await this.computeRealMonth(houseId, budgetSummary, currentMonth);
+
     return {
       budget: {
         totalIncome: budgetSummary.totalMonthlyIncome,
@@ -159,6 +163,11 @@ export class SummaryService {
         available: budgetSummary.available,
         savingsTarget: budgetSummary.savingsTargetAmount,
         advisory: budgetSummary.advisory,
+      },
+      month: {
+        income: realMonth.income,
+        spent: realMonth.spent,
+        remaining: realMonth.remaining,
       },
       debts: {
         total: debtsSummary.totalIOwe,
@@ -199,17 +208,54 @@ export class SummaryService {
     };
   }
 
-  async getSpendingInsights(houseId: string) {
-    const now = new Date();
-    const sixMonthsAgo = new Date(now);
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
+  /**
+   * Real money left this month (same rule as GET /summary `month`):
+   * budget monthly income minus what was really spent this month in the
+   * house local currency — gasto movements (amount is already local, see
+   * TransactionsService.resolveAmounts) + household Compras/Salidas +
+   * debt abonos + confirmed installment reminders (cuotas, loans, card minimums;
+   * the reminders service excludes debt confirmations because debt abonos are
+   * already counted from debt_payments above). Each source is independent (no
+   * writes create rows in another), so nothing is counted twice.
+   */
+  private async computeRealMonth(houseId: string, budgetSummary: any, currentMonth = currentMonthInAppTimezone()) {
+    const [year, monthNumber] = currentMonth.split('-').map(Number);
+    const [monthTransactions, householdSpendingTotal, debtPaidTotal, remindersSpendingTotal] = await Promise.all([
+      this.transactionsService.findByMonth(houseId, year, monthNumber),
+      this.householdExpensesService.sumLocalSpendingForMonth(houseId, currentMonth),
+      this.debtsService.sumPaidForMonth(houseId, currentMonth),
+      this.installmentRemindersService.sumConfirmedForMonth(houseId, currentMonth),
+    ]);
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const monthExpenseMovements = ((monthTransactions as any[]) ?? [])
+      .filter((t: any) => t.tipo === 'gasto' && String(t.fecha ?? '').slice(0, 7) === currentMonth)
+      .reduce((s: number, t: any) => s + (Number(t.monto) || 0), 0);
+    const income = round2(Number(budgetSummary?.totalMonthlyIncome) || 0);
+    const spent = round2(
+      monthExpenseMovements +
+        (Number(householdSpendingTotal) || 0) +
+        (Number(debtPaidTotal) || 0) +
+        (Number(remindersSpendingTotal) || 0),
+    );
+    const remaining = round2(income - spent);
+    return { income, spent, remaining };
+  }
 
-    const startDate = todayInAppTimezone(sixMonthsAgo);
-    const endDate = todayInAppTimezone(now);
+  async getSpendingInsights(houseId: string) {
+    // Window: the current calendar month plus the 5 previous ones, computed in
+    // the app timezone (America/Havana) with clamped month arithmetic
+    // (shiftMonth) — never Date.setMonth, which overflows on the 29th-31st
+    // (e.g. 31 Mar minus 1 month = 3 Mar) — nor UTC toISOString.
+    // The partial current month IS included in the totals, as it was before;
+    // each average divides by the number of months of the window that
+    // actually have records of that kind (never a hardcoded 6), so a house
+    // with fewer months of history is not understated. If there are no
+    // records at all the average is 0.
+    const startDate = `${shiftMonth(currentMonthInAppTimezone(), -5)}-01`;
+    const endDate = todayInAppTimezone();
 
     const transactions = await this.transactionsService.findByRange(houseId, startDate, endDate);
 
-    const MONTHS = 6;
     const expenseTxs = transactions.filter(t => t.type === TransactionType.EXPENSE);
     const incomeTxs = transactions.filter(
       t => t.type === TransactionType.FIXED_INCOME || t.type === TransactionType.VARIABLE_INCOME,
@@ -218,8 +264,13 @@ export class SummaryService {
     const totalExpenses = expenseTxs.reduce((s, t) => s + Number(t.amount), 0);
     const totalIncome = incomeTxs.reduce((s, t) => s + Number(t.amount), 0);
 
-    const monthlyAverageExpenses = totalExpenses / MONTHS;
-    const monthlyAverageIncome = totalIncome / MONTHS;
+    const monthsCovered = (rows: { date?: string | Date }[]) =>
+      new Set(rows.map(t => String(t.date ?? '').slice(0, 7)).filter(Boolean)).size;
+    const expenseMonths = monthsCovered(expenseTxs);
+    const incomeMonths = monthsCovered(incomeTxs);
+
+    const monthlyAverageExpenses = expenseMonths > 0 ? totalExpenses / expenseMonths : 0;
+    const monthlyAverageIncome = incomeMonths > 0 ? totalIncome / incomeMonths : 0;
 
     const catMap: Record<string, number> = {};
     for (const t of expenseTxs) {
@@ -239,9 +290,10 @@ export class SummaryService {
       ? Math.round(((monthlyAverageIncome - monthlyAverageExpenses) / monthlyAverageIncome) * 1000) / 10
       : 0;
 
-    const funds = await this.emergencyFundService.findAll(houseId);
-    const latestFund = funds[0] as any;
-    const efBalance = latestFund?.calculations?.optimalFund ?? 0;
+    // Emergency fund months covered use the fund's current balance (latest
+    // saved record), never the target (optimalFund).
+    const latestFund = await this.emergencyFundService.getLatest(houseId);
+    const efBalance = Number((latestFund as any)?.currentBalance ?? 0);
     const monthsOfEmergencyFund = monthlyAverageExpenses > 0
       ? Math.round((efBalance / monthlyAverageExpenses) * 10) / 10
       : 0;
@@ -260,13 +312,15 @@ export class SummaryService {
     let score = 0;
     const breakdown: Record<string, { points: number; max: number; label: string; status: string }> = {};
 
-    // 1. Savings rate (25 pts)
+    // 1. Savings rate (25 pts) — real current month (same rule as /summary.month):
+    // budget monthly income minus real spending (movements + household + debt
+    // payments), never the planned `budget.summary.available` surplus.
     const budgets = await this.budgetService.findByHouse(houseId, 1);
     if (budgets.length > 0) {
       const summary = (budgets[0] as any).summary;
-      const income = summary?.totalMonthlyIncome ?? 0;
-      const available = summary?.available ?? 0;
-      const savingsRate = income > 0 ? (available / income) * 100 : 0;
+      const realMonth = await this.computeRealMonth(houseId, summary);
+      const income = realMonth.income;
+      const savingsRate = income > 0 ? (realMonth.remaining / income) * 100 : 0;
       const savPts = savingsRate >= 20 ? 25 : savingsRate >= 10 ? 15 : savingsRate > 0 ? 5 : 0;
       score += savPts;
       breakdown.savings = {
@@ -287,10 +341,12 @@ export class SummaryService {
     const efMonthsCoveredScore = monthlyExpForEF > 0 ? efBalance / monthlyExpForEF : 0;
     const efPts = efMonthsCoveredScore >= 6 ? 25 : efMonthsCoveredScore >= 3 ? 15 : efMonthsCoveredScore >= 1 ? 5 : 0;
     score += efPts;
+    // Structural coverage keeps the planned monthly expenses baseline from the
+    // budget; the label makes that planned baseline explicit (not this month's real spend).
     breakdown.emergencyFund = {
       points: efPts,
       max: 25,
-      label: 'Fondo de emergencia',
+      label: 'Fondo de emergencia (base: plan)',
       status: efMonthsCoveredScore >= 6 ? 'excelente' : efMonthsCoveredScore >= 3 ? 'bueno' : efMonthsCoveredScore >= 1 ? 'básico' : 'sin fondo',
     };
 

@@ -60,6 +60,33 @@ export function addMonthsClamped(ymd: string, months: number): string {
   return clampDay(Math.floor(index / 12), (index % 12) + 1, day);
 }
 
+// YYYY-MM of the month `months` away from a YYYY-MM string. Pure month
+// arithmetic, never Date.setMonth, so the day of the month can't overflow into
+// the next month (e.g. shiftMonth('2026-03', -1) === '2026-02').
+export function shiftMonth(ym: string, months: number): string {
+  const [year, month] = ym.slice(0, 7).split('-').map(Number);
+  const index = year * 12 + (month - 1) + months;
+  return `${pad(Math.floor(index / 12), 4)}-${pad((index % 12) + 1)}`;
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+// Wall-clock timestamp with no zone (e.g. 2026-02-01T00:30:00): the client
+// already expressed its local calendar date, so no instant conversion applies.
+const WALL_CLOCK_NO_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+// Normalizes a date-only input to YYYY-MM-DD in the app timezone. A plain
+// YYYY-MM-DD is kept as-is; an ISO timestamp is an instant, so its calendar
+// date is the one in America/Havana (2026-02-01T02:00:00Z -> 2026-01-31).
+export function normalizeDateToAppTimezone(value: string): string {
+  if (typeof value !== 'string') return value;
+  const raw = value.trim();
+  if (DATE_ONLY.test(raw)) return raw;
+  if (WALL_CLOCK_NO_ZONE.test(raw)) return raw.slice(0, 10);
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return raw;
+  return todayInAppTimezone(parsed);
+}
+
 // Whole calendar days from `fromYmd` to `toYmd` (negative if `toYmd` is earlier).
 export function daysBetween(fromYmd: string, toYmd: string): number {
   const toUtc = (ymd: string) => {

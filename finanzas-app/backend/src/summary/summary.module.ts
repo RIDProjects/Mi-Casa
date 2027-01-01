@@ -17,6 +17,7 @@ import { HouseCurrenciesModule } from '../house-currencies/house-currencies.modu
 import { HousesModule } from '../houses/houses.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { HouseholdExpensesModule } from '../household-expenses/household-expenses.module';
+import { InstallmentRemindersModule } from '../installment-reminders/installment-reminders.module';
 
 import { DebtHealthService } from './debt-health.service';
 
@@ -37,6 +38,7 @@ import { DebtHealthService } from './debt-health.service';
     HousesModule,
     NotificationsModule,
     HouseholdExpensesModule,
+    InstallmentRemindersModule,
   ],
   controllers: [SummaryController],
   providers: [SummaryService, UpcomingBillsNotifierService, DebtHealthService],
