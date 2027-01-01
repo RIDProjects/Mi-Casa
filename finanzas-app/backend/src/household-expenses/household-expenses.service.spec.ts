@@ -122,6 +122,28 @@ describe('HouseholdExpensesService (multi-currency)', () => {
         expect.objectContaining({ amount: 10, amountLocal: 3800, place: 'Nuevo lugar' }),
       );
     });
+
+    it('keeps the stored snapshot when amount, currency and date are sent unchanged', async () => {
+      repo.findOne.mockResolvedValue({ ...existing });
+
+      await service.update('expense-1', HOUSE_ID, {
+        monto: 10,
+        moneda: 'USD',
+        fecha: '2026-01-10',
+        descripcion: 'Nueva descripción',
+      });
+
+      expect(houseCurrenciesService.resolveRateToLocal).not.toHaveBeenCalled();
+      expect(repo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          amount: 10,
+          currencyCode: 'USD',
+          exchangeRate: 380,
+          amountLocal: 3800,
+          description: 'Nueva descripción',
+        }),
+      );
+    });
   });
 
   describe('sumLocalForMonth', () => {

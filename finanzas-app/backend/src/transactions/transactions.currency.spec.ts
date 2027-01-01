@@ -83,6 +83,29 @@ describe('TransactionsService (multi-currency)', () => {
     expect(result.tasaCambio).toBe(0.005);
   });
 
+  it('keeps the stored snapshot when an update does not change amount, currency or date', async () => {
+    const existing = {
+      id: 'tx-1', concept: 'Taxi', amount: 10, originalAmount: 4000,
+      currencyCode: 'CUP', exchangeRate: 0.0025, date: '2026-01-15',
+    };
+    repo.findOne.mockResolvedValue(existing as any);
+    houseCurrencies.resolveRateToLocal.mockResolvedValue({ localCode: 'USD', rate: 0.5 });
+
+    const result = await service.update('tx-1', HOUSE_ID, {
+      ...base, concepto: 'Taxi al centro', monto: 4000, moneda: 'CUP', fecha: '2026-01-15',
+    });
+
+    expect(houseCurrencies.resolveRateToLocal).not.toHaveBeenCalled();
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        amount: 10, originalAmount: 4000, currencyCode: 'CUP', exchangeRate: 0.0025,
+        concept: 'Taxi al centro',
+      }),
+    );
+    expect(result.monto).toBe(10);
+    expect(result.tasaCambio).toBe(0.0025);
+  });
+
   it('clears the snapshot when an update switches back to the local currency', async () => {
     const existing = { id: 'tx-1', amount: 10, originalAmount: 4000, currencyCode: 'CUP', exchangeRate: 0.0025, date: '2026-01-15' };
     repo.findOne.mockResolvedValue(existing as any);

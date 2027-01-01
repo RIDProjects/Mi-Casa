@@ -22,6 +22,8 @@ describe('SummaryService.getSummary — real money left this month', () => {
     householdSpending?: number;
     householdSalidas?: number;
     debtPaid?: number;
+    /** Confirmed installment reminders of the month (cuotas, loans, card minimums). */
+    reminders?: number;
   } = {}) {
     const budgetService = {
       findByHouse: jest.fn().mockResolvedValue([
@@ -67,6 +69,9 @@ describe('SummaryService.getSummary — real money left this month', () => {
       sumLocalForMonth: jest.fn().mockResolvedValue(opts.householdSalidas ?? 0),
       sumLocalSpendingForMonth: jest.fn().mockResolvedValue(opts.householdSpending ?? 0),
     } as any;
+    const installmentRemindersService = {
+      sumConfirmedForMonth: jest.fn().mockResolvedValue(opts.reminders ?? 0),
+    } as any;
 
     const service = new SummaryService(
       budgetService,
@@ -81,9 +86,10 @@ describe('SummaryService.getSummary — real money left this month', () => {
       investmentsService,
       houseCurrenciesService,
       householdExpensesService,
+      installmentRemindersService,
     );
 
-    return { service, transactionsService, householdExpensesService, debtsService };
+    return { service, transactionsService, householdExpensesService, debtsService, installmentRemindersService };
   }
 
   it('S3: with zero real spending, remaining equals the budget monthly income', async () => {
@@ -187,6 +193,34 @@ describe('SummaryService.getSummary — real money left this month', () => {
 
     expect(r.month.spent).toBe(1500);
     expect(r.month.remaining).toBe(3500);
+  });
+
+  it('S13: includes confirmed installment reminders of the current Havana month in spent', async () => {
+    const { service, installmentRemindersService } = build({
+      income: 10000,
+      transactions: [{ tipo: 'gasto', fecha: '2026-11-03', monto: 1200 }],
+      householdSpending: 800,
+      debtPaid: 450,
+      reminders: 995.5,
+    });
+
+    const r: any = await service.getSummary(HOUSE);
+
+    // Confirmed cuota/loan/card-minimum payments count as real spending of the month.
+    // Debts are already in debtPaid (debt_payments); the reminders service excludes them.
+    expect(installmentRemindersService.sumConfirmedForMonth).toHaveBeenCalledWith(HOUSE, '2026-11');
+    expect(r.month).toEqual({ income: 10000, spent: 3445.5, remaining: 6554.5 });
+  });
+
+  it('S13: asks for confirmations of the app-timezone month, not the UTC month', async () => {
+    // 2026-12-01T02:00Z is still Nov 30 21:00 in Havana.
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-01T02:00:00Z'));
+    const { service, installmentRemindersService } = build({ income: 1000, reminders: 250 });
+
+    const r: any = await service.getSummary(HOUSE);
+
+    expect(installmentRemindersService.sumConfirmedForMonth).toHaveBeenCalledWith(HOUSE, '2026-11');
+    expect(r.month).toEqual({ income: 1000, spent: 250, remaining: 750 });
   });
 
   it('rounds spent and remaining to two decimals', async () => {

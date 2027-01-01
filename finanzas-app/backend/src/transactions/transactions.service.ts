@@ -165,8 +165,29 @@ export class TransactionsService {
     if (!tx) throw new NotFoundException('Transacción no encontrada');
     const normalized = this.withNormalizedDate(dto);
     this.assertNotNewFoodExpense(normalized, tx);
-    const amounts = await this.resolveAmounts(normalized, houseId);
-    Object.assign(tx, this.fromFrontend(normalized), amounts);
+
+    const newDate = normalized.fecha ?? tx.date;
+    const incomingAmount =
+      normalized.monto !== undefined
+        ? Number(normalized.monto)
+        : Number(tx.originalAmount ?? tx.amount);
+    const incomingCurrency = normalized.moneda ?? null;
+    const storedInputAmount =
+      tx.originalAmount != null ? Number(tx.originalAmount) : Number(tx.amount);
+    // S8: only reconvert when amount, currency or date actually changed;
+    // otherwise keep the stored local-amount/rate snapshot untouched.
+    const changed =
+      incomingAmount !== storedInputAmount ||
+      incomingCurrency !== (tx.currencyCode ?? null) ||
+      newDate !== String(tx.date);
+
+    const amounts = changed
+      ? await this.resolveAmounts(
+          { ...normalized, fecha: newDate, monto: incomingAmount },
+          houseId,
+        )
+      : {};
+    Object.assign(tx, this.fromFrontend({ ...normalized, fecha: newDate }), amounts);
     return this.toFrontend(await this.txRepo.save(tx));
   }
 

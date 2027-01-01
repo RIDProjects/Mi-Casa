@@ -11,6 +11,7 @@ import { TransactionsService } from '../transactions/transactions.service';
 import { InvestmentsService } from '../investments/investments.service';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
 import { HouseholdExpensesService } from '../household-expenses/household-expenses.service';
+import { InstallmentRemindersService } from '../installment-reminders/installment-reminders.service';
 import { TransactionType } from '../database/entities/transaction.entity';
 import { clampDay, currentMonthInAppTimezone, daysBetween, shiftMonth, todayInAppTimezone } from '../common/dates';
 
@@ -37,6 +38,7 @@ export class SummaryService {
     private readonly investmentsService: InvestmentsService,
     private readonly houseCurrenciesService: HouseCurrenciesService,
     private readonly householdExpensesService: HouseholdExpensesService,
+    private readonly installmentRemindersService: InstallmentRemindersService,
   ) {}
 
   // Next occurrence (today included) of a monthly due day, as YYYY-MM-DD.
@@ -211,15 +213,18 @@ export class SummaryService {
    * budget monthly income minus what was really spent this month in the
    * house local currency — gasto movements (amount is already local, see
    * TransactionsService.resolveAmounts) + household Compras/Salidas +
-   * debt abonos. The three stores are independent (no writes create rows in
-   * each other), so nothing is counted twice.
+   * debt abonos + confirmed installment reminders (cuotas, loans, card minimums;
+   * the reminders service excludes debt confirmations because debt abonos are
+   * already counted from debt_payments above). Each source is independent (no
+   * writes create rows in another), so nothing is counted twice.
    */
   private async computeRealMonth(houseId: string, budgetSummary: any, currentMonth = currentMonthInAppTimezone()) {
     const [year, monthNumber] = currentMonth.split('-').map(Number);
-    const [monthTransactions, householdSpendingTotal, debtPaidTotal] = await Promise.all([
+    const [monthTransactions, householdSpendingTotal, debtPaidTotal, remindersSpendingTotal] = await Promise.all([
       this.transactionsService.findByMonth(houseId, year, monthNumber),
       this.householdExpensesService.sumLocalSpendingForMonth(houseId, currentMonth),
       this.debtsService.sumPaidForMonth(houseId, currentMonth),
+      this.installmentRemindersService.sumConfirmedForMonth(houseId, currentMonth),
     ]);
     const round2 = (n: number) => Math.round(n * 100) / 100;
     const monthExpenseMovements = ((monthTransactions as any[]) ?? [])
@@ -227,7 +232,10 @@ export class SummaryService {
       .reduce((s: number, t: any) => s + (Number(t.monto) || 0), 0);
     const income = round2(Number(budgetSummary?.totalMonthlyIncome) || 0);
     const spent = round2(
-      monthExpenseMovements + (Number(householdSpendingTotal) || 0) + (Number(debtPaidTotal) || 0),
+      monthExpenseMovements +
+        (Number(householdSpendingTotal) || 0) +
+        (Number(debtPaidTotal) || 0) +
+        (Number(remindersSpendingTotal) || 0),
     );
     const remaining = round2(income - spent);
     return { income, spent, remaining };

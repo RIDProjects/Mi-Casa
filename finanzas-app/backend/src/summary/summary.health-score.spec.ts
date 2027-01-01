@@ -71,6 +71,7 @@ describe('SummaryService.getHealthScore — real month performance (S10)', () =>
       investmentsService,
       {} as any,
       householdExpensesService,
+      { sumConfirmedForMonth: jest.fn().mockResolvedValue(0) } as any,
     );
     return { service, transactionsService, householdExpensesService, debtsService };
   }

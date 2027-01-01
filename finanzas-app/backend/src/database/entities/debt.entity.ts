@@ -18,6 +18,14 @@ export class Debt {
 
   @Column('decimal', { precision: 12, scale: 2, nullable: true })
   minimumPayment: number | null;
+
+  /** Optional fixed monthly abono ("deuda con abono fijo", S13): NULL means no monthly reminder. */
+  @Column('decimal', { precision: 12, scale: 2, nullable: true })
+  monthlyPayment: number | null;
+
+  /** Optional due day (1-31) of the fixed monthly abono, clamped to the month length. */
+  @Column({ type: 'integer', nullable: true })
+  paymentDay: number | null;
   @Column({ type: 'enum', enum: DebtPriority, default: DebtPriority.MEDIUM }) priority: DebtPriority;
   @Column({ default: false }) isPaid: boolean;
   @Column({ nullable: true }) paidAt: Date | null;

@@ -23,6 +23,7 @@ import { daysInMonth, parseLocalDate } from '../utils/dates';
 import { Card, ErrorState, ProgressBar, ProgressRing, Reveal, Screen, Skeleton } from '../components/ui';
 import { StatCard } from '../components/common/StatCard';
 import { DebtHealthCard } from '../components/common/DebtHealthCard';
+import InstallmentRemindersCard from '../components/common/InstallmentRemindersCard';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -322,6 +323,8 @@ export default function DashboardScreen() {
       <PendingSyncBanner
         onPress={() => (navigation.navigate as (screen: string, params: object) => void)('Mas', { screen: 'Sincronizacion' })}
       />
+
+      <InstallmentRemindersCard />
 
       {isLoading && <SkeletonBlocks />}
 

@@ -30,6 +30,7 @@ describe('SummaryService.getSpendingInsights — clamped window and covered-mont
       none,
       none,
       none,
+      none,
     );
     return { service, transactionsService, emergencyFundService };
   }
