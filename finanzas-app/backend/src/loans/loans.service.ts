@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { Loan } from '../database/entities/loan.entity';
 
 interface LoanFrontendDto {
@@ -95,18 +95,30 @@ export class LoansService {
    * never below zero. The "once per month" guarantee comes from the caller (the installment
    * confirmation row is unique per obligation and month).
    */
-  async registerPayment(id: string, houseId: string, amount: number) {
+  async isDueForMonth(id: string, houseId: string, _month?: string, manager?: EntityManager): Promise<boolean> {
+    const loan = manager
+      ? await manager.findOne(Loan, { where: { id, house: { id: houseId } } })
+      : await this.repo.findOne({ where: { id, house: { id: houseId } } });
+    return !!loan && Number(loan.currentDebt ?? 0) > 0;
+  }
+
+  async registerPayment(id: string, houseId: string, amount: number, manager?: EntityManager) {
     const requested = Math.round(Number(amount) * 100) / 100;
     if (!Number.isFinite(requested) || requested <= 0) {
       throw new BadRequestException('El pago debe ser mayor a cero');
     }
-    const loan = await this.repo.findOne({ where: { id, house: { id: houseId } } });
+    const loan = manager
+      ? await manager.findOne(Loan, {
+          where: { id, house: { id: houseId } },
+          lock: { mode: 'pessimistic_write' },
+        })
+      : await this.repo.findOne({ where: { id, house: { id: houseId } } });
     if (!loan) throw new NotFoundException('Crédito no encontrado');
     const balance = Number(loan.currentDebt);
     const payment = Math.round(Math.min(requested, balance) * 100) / 100;
     if (payment <= 0) throw new BadRequestException('El crédito no tiene saldo pendiente');
     loan.currentDebt = Math.round((balance - payment) * 100) / 100;
-    const saved = await this.repo.save(loan);
+    const saved = manager ? await manager.save(Loan, loan) : await this.repo.save(loan);
     return { loan: this.toFrontend(saved), amount: payment };
   }
 }

@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { InstallmentRemindersService } from './installment-reminders.service';
-import { ConfirmationStatus, ObligationType } from '../database/entities/installment-confirmation.entity';
+import { ConfirmationStatus, InstallmentConfirmation, ObligationType } from '../database/entities/installment-confirmation.entity';
 
 // 2026-04-15 10:00 in America/Havana (UTC-4 in April).
 const APR_15 = new Date('2026-04-15T14:00:00Z');
@@ -13,32 +13,42 @@ function build(overrides: {
   debts?: any[];
   cards?: any[];
 } = {}) {
+  const manager: any = {
+    findOne: jest.fn((...args: any[]) => repo.findOne(...args)),
+    save: jest.fn(async (_entity: any, row: any) => row),
+  };
   const repo: any = {
     find: jest.fn().mockResolvedValue([]),
     findOne: jest.fn().mockResolvedValue(null),
     create: jest.fn((x: any) => x),
     save: jest.fn(async (x: any) => ({ id: 'c1', ...x })),
     update: jest.fn().mockResolvedValue({ affected: 1 }),
+    manager: { transaction: jest.fn(async (cb: any) => cb(manager)) },
   };
   const housesRepo: any = { find: jest.fn().mockResolvedValue(overrides.houses ?? [{ id: 'h1' }]) };
   const cuotasService: any = {
     findByHouse: jest.fn().mockResolvedValue(overrides.cuotas ?? []),
+    isDueForMonth: jest.fn().mockResolvedValue(true),
     payInstallment: jest.fn().mockResolvedValue({ id: 'q1', paidInstallments: 3, nextPaymentDate: '2026-05-15', isCompleted: false }),
   };
   const loansService: any = {
     findByHouse: jest.fn().mockResolvedValue(overrides.loans ?? []),
+    isDueForMonth: jest.fn().mockResolvedValue(true),
     registerPayment: jest.fn().mockResolvedValue({ loan: { id: 'l1', deudaActual: 750 }, amount: 250 }),
   };
   const debtsService: any = {
     findAll: jest.fn().mockResolvedValue(overrides.debts ?? []),
+    isDueForMonth: jest.fn().mockResolvedValue(true),
     registerFixedPayment: jest.fn().mockResolvedValue({ debt: { id: 'd1' }, payment: { id: 'c1', amount: 100 } }),
   };
   const creditCardsService: any = {
     findByHouse: jest.fn().mockResolvedValue(overrides.cards ?? []),
+    isDueForMonth: jest.fn().mockResolvedValue(true),
     registerPayment: jest.fn().mockResolvedValue({ card: { id: 'k1', saldoActual: 350 }, amount: 50 }),
   };
   const inAppNotifications: any = {
     create: jest.fn(async (_houseId: string, data: any) => ({ id: 'n1', ...data })),
+    createIfNotRecent: jest.fn().mockResolvedValue(null),
   };
   const service = new InstallmentRemindersService(
     repo,
@@ -49,7 +59,7 @@ function build(overrides: {
     creditCardsService,
     inAppNotifications,
   );
-  return { service, repo, housesRepo, cuotasService, loansService, debtsService, creditCardsService, inAppNotifications };
+  return { service, repo, manager, housesRepo, cuotasService, loansService, debtsService, creditCardsService, inAppNotifications };
 }
 
 const loanDue = { id: 'l1', tipo: 'Auto', institucion: 'Banco', cuotaMensual: 250, deudaActual: 1000, diaPago: 15 };
@@ -233,16 +243,18 @@ describe('InstallmentRemindersService confirm / dismiss (S13)', () => {
   };
 
   it('confirm registers the payment once through the obligation service and stores the reference', async () => {
-    const { service, repo, loansService } = build();
+    const { service, repo, manager, loansService } = build();
     repo.findOne.mockResolvedValue({ ...pending });
 
     const result = await service.confirm('c1', 'h1');
 
     expect(loansService.registerPayment).toHaveBeenCalledTimes(1);
-    expect(loansService.registerPayment).toHaveBeenCalledWith('l1', 'h1', 250);
-    expect(repo.update).toHaveBeenCalledWith({ id: 'c1', houseId: 'h1' }, {
+    expect(loansService.registerPayment).toHaveBeenCalledWith('l1', 'h1', 250, manager);
+    expect(manager.save).toHaveBeenCalledWith(InstallmentConfirmation, expect.objectContaining({
+      id: 'c1',
+      status: ConfirmationStatus.CONFIRMED,
       paymentReference: expect.objectContaining({ type: 'loan', loanId: 'l1', amount: 250 }),
-    });
+    }));
     expect(result).toMatchObject({
       id: 'c1',
       status: ConfirmationStatus.CONFIRMED,
@@ -268,65 +280,52 @@ describe('InstallmentRemindersService confirm / dismiss (S13)', () => {
     expect(again).toMatchObject({ status: ConfirmationStatus.CONFIRMED, paymentReference: confirmed.paymentReference });
   });
 
-  it('concurrent confirm that loses the claim (affected 0) does not pay and answers with the stored row', async () => {
-    const { service, repo, loansService } = build();
+  it('confirm locks the reminder row inside a transaction and answers with the committed row', async () => {
+    const { service, repo, manager, loansService } = build();
     const confirmed = {
       ...pending,
       status: ConfirmationStatus.CONFIRMED,
       confirmedAt: new Date('2026-04-15T14:00:00Z'),
       paymentReference: { type: 'loan', loanId: 'l1', amount: 250 },
     };
-    repo.findOne.mockResolvedValueOnce({ ...pending }).mockResolvedValueOnce(confirmed);
-    repo.update.mockResolvedValue({ affected: 0 });
+    repo.findOne.mockResolvedValue(confirmed);
 
     const result = await service.confirm('c1', 'h1');
 
+    expect(repo.manager.transaction).toHaveBeenCalledTimes(1);
+    expect(manager.findOne).toHaveBeenCalledWith(InstallmentConfirmation, {
+      where: { id: 'c1', houseId: 'h1' },
+      lock: { mode: 'pessimistic_write' },
+    });
     expect(loansService.registerPayment).not.toHaveBeenCalled();
     expect(result).toMatchObject({ status: ConfirmationStatus.CONFIRMED, paymentReference: confirmed.paymentReference });
   });
 
-  it('concurrent confirm that hits a simulated 23505 on the claim is treated as already confirmed', async () => {
-    const { service, repo, loansService } = build();
-    const confirmed = {
-      ...pending,
-      status: ConfirmationStatus.CONFIRMED,
-      confirmedAt: new Date('2026-04-15T14:00:00Z'),
-      paymentReference: { type: 'loan', loanId: 'l1', amount: 250 },
-    };
-    repo.findOne.mockResolvedValueOnce({ ...pending }).mockResolvedValueOnce(confirmed);
-    repo.update.mockRejectedValueOnce({ code: '23505' });
-
-    const result = await service.confirm('c1', 'h1');
-
-    expect(loansService.registerPayment).not.toHaveBeenCalled();
-    expect(result).toMatchObject({ status: ConfirmationStatus.CONFIRMED });
-  });
-
-  it('gives the reminder back to pending when the payment fails, so nothing stays confirmed', async () => {
-    const { service, repo, loansService } = build();
-    repo.findOne.mockResolvedValue({ ...pending });
+  it('leaves the row untouched when the payment fails inside the transaction (rollback, no manual revert)', async () => {
+    const { service, repo, manager, loansService } = build();
+    const row = { ...pending };
+    repo.findOne.mockResolvedValue(row);
     loansService.registerPayment.mockRejectedValue(new BadRequestException('El crédito no tiene saldo pendiente'));
 
     await expect(service.confirm('c1', 'h1')).rejects.toBeInstanceOf(BadRequestException);
 
-    expect(repo.update).toHaveBeenLastCalledWith(
-      { id: 'c1', houseId: 'h1', status: ConfirmationStatus.CONFIRMED, paymentReference: expect.anything() },
-      { status: ConfirmationStatus.PENDING, confirmedAt: null },
-    );
+    expect(repo.update).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+    expect(row.status).toBe(ConfirmationStatus.PENDING);
   });
 
   it('dispatches a cuota confirmation to payInstallment', async () => {
-    const { service, repo, cuotasService } = build();
+    const { service, repo, manager, cuotasService } = build();
     repo.findOne.mockResolvedValue({ ...pending, obligationType: ObligationType.CUOTA, obligationId: 'q1', amountLocal: 120 });
 
     await service.confirm('c1', 'h1');
 
-    expect(cuotasService.payInstallment).toHaveBeenCalledWith('q1', 'h1');
+    expect(cuotasService.payInstallment).toHaveBeenCalledWith('q1', 'h1', manager);
     expect(cuotasService.payInstallment).toHaveBeenCalledTimes(1);
   });
 
   it('dispatches a fixed-abono debt confirmation to addPayment with the confirmation id (idempotent abono)', async () => {
-    const { service, repo, debtsService } = build();
+    const { service, repo, manager, debtsService } = build();
     repo.findOne.mockResolvedValue({ ...pending, obligationType: ObligationType.DEBT, obligationId: 'd1', amountLocal: 100 });
 
     await service.confirm('c1', 'h1');
@@ -335,27 +334,27 @@ describe('InstallmentRemindersService confirm / dismiss (S13)', () => {
       id: 'c1',
       amount: 100,
       note: expect.stringContaining('2026-04'),
-    });
+    }, manager);
   });
 
   it('dispatches a card minimum confirmation to the card payment method', async () => {
-    const { service, repo, creditCardsService } = build();
+    const { service, repo, manager, creditCardsService } = build();
     repo.findOne.mockResolvedValue({ ...pending, obligationType: ObligationType.CARD_MINIMUM, obligationId: 'k1', amountLocal: 50 });
 
     await service.confirm('c1', 'h1');
 
-    expect(creditCardsService.registerPayment).toHaveBeenCalledWith('k1', 'h1', 50);
+    expect(creditCardsService.registerPayment).toHaveBeenCalledWith('k1', 'h1', 50, manager);
   });
 
   it('dismiss marks the reminder dismissed and registers no payment', async () => {
-    const { service, repo, loansService } = build();
+    const { service, repo, manager, loansService } = build();
     repo.findOne.mockResolvedValue({ ...pending });
 
     const result = await service.dismiss('c1', 'h1');
 
-    expect(repo.update).toHaveBeenCalledWith(
-      { id: 'c1', houseId: 'h1', status: ConfirmationStatus.PENDING },
-      { status: ConfirmationStatus.DISMISSED },
+    expect(manager.save).toHaveBeenCalledWith(
+      InstallmentConfirmation,
+      expect.objectContaining({ id: 'c1', status: ConfirmationStatus.DISMISSED }),
     );
     expect(loansService.registerPayment).not.toHaveBeenCalled();
     expect(result).toMatchObject({ id: 'c1', status: ConfirmationStatus.DISMISSED });
@@ -379,11 +378,14 @@ describe('InstallmentRemindersService confirm / dismiss (S13)', () => {
   });
 
   it('answers 404 for a reminder of another house or unknown id', async () => {
-    const { service, repo } = build();
-    repo.findOne.mockResolvedValue(null);
+    const { service, manager } = build();
+    manager.findOne.mockResolvedValue(null);
     await expect(service.confirm('c1', 'h1')).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.dismiss('c1', 'h1')).rejects.toBeInstanceOf(NotFoundException);
-    expect(repo.findOne).toHaveBeenCalledWith({ where: { id: 'c1', houseId: 'h1' } });
+    expect(manager.findOne).toHaveBeenCalledWith(InstallmentConfirmation, {
+      where: { id: 'c1', houseId: 'h1' },
+      lock: { mode: 'pessimistic_write' },
+    });
   });
 });
 

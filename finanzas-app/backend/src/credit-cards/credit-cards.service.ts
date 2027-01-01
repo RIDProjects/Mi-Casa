@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { CreditCard, CardPaymentType, CardType } from '../database/entities/credit-card.entity';
 
@@ -127,18 +127,30 @@ export class CreditCardsService {
    * amount, never below zero. "Once per month" is guaranteed by the caller (the installment confirmation
    * row is unique per obligation and month).
    */
-  async registerPayment(id: string, houseId: string, amount: number) {
+  async isDueForMonth(id: string, houseId: string, _month?: string, manager?: EntityManager): Promise<boolean> {
+    const card = manager
+      ? await manager.findOne(CreditCard, { where: { id, house: { id: houseId } } })
+      : await this.repo.findOne({ where: { id, house: { id: houseId } } });
+    return !!card && card.cardType !== CardType.DEBIT && Number(card.currentBalance ?? 0) > 0;
+  }
+
+  async registerPayment(id: string, houseId: string, amount: number, manager?: EntityManager) {
     const requested = Math.round(Number(amount) * 100) / 100;
     if (!Number.isFinite(requested) || requested <= 0) {
       throw new BadRequestException('El pago debe ser mayor a cero');
     }
-    const card = await this.repo.findOne({ where: { id, house: { id: houseId } } });
+    const card = manager
+      ? await manager.findOne(CreditCard, {
+          where: { id, house: { id: houseId } },
+          lock: { mode: 'pessimistic_write' },
+        })
+      : await this.repo.findOne({ where: { id, house: { id: houseId } } });
     if (!card) throw new NotFoundException('Tarjeta no encontrada');
     const balance = Number(card.currentBalance);
     const payment = Math.round(Math.min(requested, balance) * 100) / 100;
     if (payment <= 0) throw new BadRequestException('La tarjeta no tiene saldo pendiente');
     card.currentBalance = Math.round((balance - payment) * 100) / 100;
-    const saved = await this.repo.save(card);
+    const saved = manager ? await manager.save(CreditCard, card) : await this.repo.save(card);
     return { card: this.toFrontend(saved), amount: payment };
   }
 }

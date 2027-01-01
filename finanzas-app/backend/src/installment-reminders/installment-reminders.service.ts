@@ -1,12 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { House } from '../database/entities/house.entity';
 import {
   ConfirmationStatus,
@@ -21,6 +22,7 @@ import { CreditCardsService, isCreditCard } from '../credit-cards/credit-cards.s
 import { InAppNotificationsService } from '../notifications/in-app-notifications.service';
 import { clampDay, todayInAppTimezone } from '../common/dates';
 import { isUniqueViolation } from '../common/utils/client-id';
+import { assertCanActOnObligation } from './installment-reminders.permissions';
 
 export interface InstallmentConfirmationDto {
   id: string;
@@ -32,6 +34,9 @@ export interface InstallmentConfirmationDto {
   status: ConfirmationStatus;
   confirmedAt: Date | null;
   paymentReference: Record<string, any> | null;
+  /** Present when a confirm resolved the reminder without paying (e.g. already paid). */
+  message?: string;
+  reason?: string;
   createdAt?: Date;
 }
 
@@ -48,6 +53,9 @@ const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** "$250.00" — the amount as the reminder text shows it. */
 const money = (n: number): string => `$${round2(n).toFixed(2)}`;
+
+/** Long enough that the notification type alone identifies the (obligation, month) occurrence. */
+const NOTIFICATION_DEDUPE_WINDOW_HOURS = 24 * 366 * 20;
 
 /**
  * Due day of a monthly obligation. Accepts a bare day ("5", 15) like the
@@ -89,9 +97,13 @@ export class InstallmentRemindersService {
   /**
    * Daily job body (S13): for every house, create one pending confirmation and
    * one in-app notification per obligation whose due day is today (Havana
-   * calendar). Safe to run any number of times: the UNIQUE
-   * (obligationType, obligationId, month) is what decides, so a rerun (or a
-   * second process) never creates a second reminder or a second notification.
+   * calendar) or already passed earlier in the current Havana month and has no
+   * row yet (so a server that was down on the due day recovers the next day).
+   * Also backfills missing notifications for pending rows of the month
+   * idempotently (crash between creating the row and the notification).
+   * Safe to run any number of times: the UNIQUE (obligationType, obligationId,
+   * month) is what decides, so a rerun (or a second process) never creates a
+   * second reminder.
    */
   async runForDay(now: Date = new Date()): Promise<{ created: number }> {
     const today = todayInAppTimezone(now);
@@ -111,21 +123,68 @@ export class InstallmentRemindersService {
   }
 
   private async createDueForHouse(houseId: string, today: string): Promise<number> {
-    const due = (await this.collectCandidates(houseId, today)).filter((c) => c.dueDate === today);
+    const month = today.slice(0, 7);
+    const due = (await this.collectCandidates(houseId, today)).filter(
+      (c) => c.dueDate.slice(0, 7) === month && c.dueDate <= today,
+    );
     let created = 0;
 
     for (const candidate of due) {
-      const row = await this.createPending(houseId, candidate, today.slice(0, 7));
+      const row = await this.createPending(houseId, candidate, month);
       if (!row) continue; // already reminded this month
       created++;
+      const payload = this.notificationForCandidate(candidate, today);
       await this.inAppNotifications.create(houseId, {
-        type: `installment_reminder_${candidate.obligationType}_${candidate.obligationId}_${today.slice(0, 7)}`,
-        title: 'Vence hoy',
-        message: `Vence hoy: ${candidate.label} ${money(candidate.amountLocal)}. ¿Lo pagaste?`,
+        type: this.notificationType(candidate.obligationType, candidate.obligationId, month),
+        ...payload,
       });
     }
 
+    // Crash recovery: a pending row of this month without its notification is
+    // completed here; createIfNotRecent dedupes by the occurrence's `type`.
+    await this.ensurePendingNotificationsForMonth(houseId, month);
+
     return created;
+  }
+
+  private async ensurePendingNotificationsForMonth(houseId: string, month: string): Promise<void> {
+    const pendingRows = await this.repo.find({
+      where: { houseId, month, status: ConfirmationStatus.PENDING },
+    });
+    for (const row of pendingRows ?? []) {
+      const payload = {
+        type: this.notificationType(row.obligationType, row.obligationId, month),
+        title: 'Pago pendiente',
+        message: `Pago pendiente: ${row.label ?? 'Obligación'} ${money(Number(row.amountLocal ?? 0))}. ¿Lo pagaste?`,
+      };
+      if (typeof this.inAppNotifications.createIfNotRecent === 'function') {
+        await this.inAppNotifications.createIfNotRecent(
+          houseId,
+          payload,
+          NOTIFICATION_DEDUPE_WINDOW_HOURS,
+          { includeRead: true },
+        );
+      } else {
+        await this.inAppNotifications.create(houseId, payload);
+      }
+    }
+  }
+
+  private notificationType(obligationType: ObligationType, obligationId: string, month: string): string {
+    return `installment_reminder_${obligationType}_${obligationId}_${month}`;
+  }
+
+  private notificationForCandidate(candidate: ObligationCandidate, today: string) {
+    if (candidate.dueDate < today) {
+      return {
+        title: 'Pago pendiente',
+        message: `Venció el ${candidate.dueDate}: ${candidate.label} ${money(candidate.amountLocal)}. ¿Lo pagaste?`,
+      };
+    }
+    return {
+      title: 'Vence hoy',
+      message: `Vence hoy: ${candidate.label} ${money(candidate.amountLocal)}. ¿Lo pagaste?`,
+    };
   }
 
   /** Every obligation of the house that has both a due day and an amount this month. */
@@ -134,25 +193,43 @@ export class InstallmentRemindersService {
     const dueDateFor = (day: number) => clampDay(year, monthNumber, day);
     const candidates: ObligationCandidate[] = [];
 
-    // Cuotas (compras a plazos): due on the next unpaid installment date.
+    // Cuotas (compras a plazos): due on the current month's date derived from
+    // startDate day (clamped), while installments remain — not from nextPaymentDate,
+    // so a dismissed/ignored cuota is reminded again next month.
     for (const cuota of await this.cuotasService.findByHouse(houseId)) {
       const amount = round2(Number(cuota?.installmentAmount ?? 0));
-      const dueDate = String(cuota?.nextPaymentDate ?? '').slice(0, 10);
-      if (!amount || amount <= 0 || cuota?.isCompleted || !dueDate) continue;
+      const total = Number(cuota?.totalInstallments ?? 0);
+      const paid = Number(cuota?.paidInstallments ?? 0);
+      const completed = cuota?.isCompleted === true || (total > 0 && paid >= total);
+      if (!amount || amount <= 0 || completed) continue;
+
+      const startRaw = String(cuota?.startDate ?? '').slice(0, 10);
+      const fallbackRaw = String(cuota?.nextPaymentDate ?? '').slice(0, 10);
+      const source = startRaw || fallbackRaw;
+      const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(source);
+      if (!match) continue;
+      const startYear = Number(match[1]);
+      const startMonth = Number(match[2]);
+      const dueDay = Number(match[3]);
+      if (startRaw && (year < startYear || (year === startYear && monthNumber < startMonth))) continue;
+      if (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31) continue;
+
       candidates.push({
         obligationType: ObligationType.CUOTA,
         obligationId: cuota.id,
         label: labelOf([cuota.description], 'Cuota'),
         amountLocal: amount,
-        dueDate,
+        dueDate: dueDateFor(dueDay),
       });
     }
 
-    // Préstamos: monthly payment on the loan's payment day.
+    // Préstamos: monthly payment on the loan's explicit payment day. Loans
+    // without a payment day are skipped (no implicit day 1; the entity has no
+    // start-date field to derive one from).
     for (const loan of await this.loansService.findByHouse(houseId)) {
       const balance = round2(Number(loan?.deudaActual ?? 0));
       const monthly = round2(Number(loan?.cuotaMensual ?? 0));
-      const dueDay = parseDueDay(loan?.diaPago ?? 1);
+      const dueDay = parseDueDay(loan?.diaPago);
       if (!dueDay || monthly <= 0 || balance <= 0) continue;
       candidates.push({
         obligationType: ObligationType.LOAN,
@@ -229,58 +306,98 @@ export class InstallmentRemindersService {
     return (rows ?? []).map((row) => this.toDto(row));
   }
 
-  /**
-   * "Lo pagué": claims the reminder (pending -> confirmed, atomically) and then
-   * registers the real payment exactly once through the obligation's own
-   * service. Confirming again answers with the stored result and touches
-   * nothing; two concurrent confirms can only have one winner. If the payment
-   * itself fails, the reminder goes back to pending so nothing is left
-   * confirmed without its payment.
-   */
-  async confirm(id: string, houseId: string): Promise<InstallmentConfirmationDto> {
-    const row = await this.findOwned(id, houseId);
-    if (row.status === ConfirmationStatus.CONFIRMED) return this.toDto(row);
-    if (row.status === ConfirmationStatus.DISMISSED) {
-      throw new ConflictException('Este recordatorio ya fue descartado');
-    }
+  async getObligationType(id: string, houseId: string): Promise<ObligationType> {
+    const row = await this.repo.findOne({ where: { id, houseId } });
+    if (!row) throw new NotFoundException('Recordatorio no encontrado');
+    return row.obligationType;
+  }
 
-    const claimed = await this.claim(row);
-    if (!claimed) {
-      // Another confirmation won the race: answer with what it stored.
-      const current = await this.repo.findOne({ where: { id, houseId } });
-      if (!current) throw new NotFoundException('Recordatorio no encontrado');
-      if (current.status === ConfirmationStatus.DISMISSED) {
+  /**
+   * "Lo pagué": locks the reminder row (SELECT ... FOR UPDATE inside one DB
+   * transaction), re-checks the obligation is still due for that month, and
+   * registers the real payment through the obligation's own service with the
+   * same EntityManager, so the confirmation, the obligation balance change and
+   * paymentReference either all commit or all roll back. A concurrent confirm
+   * waits for the lock and answers with the committed result (never a
+   * confirmed row with a null paymentReference). Confirming again is
+   * idempotent; if the payment fails nothing is persisted and the reminder
+   * stays pending.
+   */
+  async confirm(id: string, houseId: string, user?: any): Promise<InstallmentConfirmationDto> {
+    return this.repo.manager.transaction(async (manager) => {
+      const row = await manager.findOne(InstallmentConfirmation, {
+        where: { id, houseId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!row) throw new NotFoundException('Recordatorio no encontrado');
+      if (user) assertCanActOnObligation(user, row.obligationType, 'edit');
+
+      if (row.status === ConfirmationStatus.CONFIRMED) return this.toDto(row);
+      if (row.status === ConfirmationStatus.DISMISSED) {
         throw new ConflictException('Este recordatorio ya fue descartado');
       }
-      return this.toDto(current);
-    }
 
-    try {
-      const paymentReference = await this.applyPayment(claimed, houseId);
-      await this.repo.update({ id, houseId }, { paymentReference });
-      return this.toDto({ ...claimed, paymentReference });
-    } catch (error) {
-      // Nothing was paid: give the reminder back so the user can retry.
-      await this.repo.update(
-        { id, houseId, status: ConfirmationStatus.CONFIRMED, paymentReference: IsNull() },
-        { status: ConfirmationStatus.PENDING, confirmedAt: null },
-      );
-      throw error;
+      if (!(await this.obligationStillDue(row, manager))) {
+        row.status = ConfirmationStatus.DISMISSED;
+        row.confirmedAt = null;
+        row.paymentReference = null;
+        const saved = await manager.save(InstallmentConfirmation, row);
+        return {
+          ...this.toDto(saved ?? row),
+          message: 'Esta obligación ya estaba pagada este mes',
+          reason: 'already_paid',
+        };
+      }
+
+      const paymentReference = await this.applyPayment(row, houseId, manager);
+      row.status = ConfirmationStatus.CONFIRMED;
+      row.confirmedAt = new Date();
+      row.paymentReference = paymentReference;
+      const saved = await manager.save(InstallmentConfirmation, row);
+      return this.toDto(saved ?? row);
+    });
+  }
+
+  private async obligationStillDue(row: InstallmentConfirmation, manager: EntityManager): Promise<boolean> {
+    switch (row.obligationType) {
+      case ObligationType.CUOTA:
+        return typeof (this.cuotasService as any).isDueForMonth === 'function'
+          ? this.cuotasService.isDueForMonth(row.obligationId, row.houseId, row.month, manager)
+          : true;
+      case ObligationType.LOAN:
+        return typeof (this.loansService as any).isDueForMonth === 'function'
+          ? this.loansService.isDueForMonth(row.obligationId, row.houseId, row.month, manager)
+          : true;
+      case ObligationType.DEBT:
+        return typeof (this.debtsService as any).isDueForMonth === 'function'
+          ? this.debtsService.isDueForMonth(row.obligationId, row.houseId, row.month, manager)
+          : true;
+      case ObligationType.CARD_MINIMUM:
+        return typeof (this.creditCardsService as any).isDueForMonth === 'function'
+          ? this.creditCardsService.isDueForMonth(row.obligationId, row.houseId, row.month, manager)
+          : true;
+      default:
+        return false;
     }
   }
 
   /** "No lo pagué": marks it dismissed. No payment, no change to the obligation. */
-  async dismiss(id: string, houseId: string): Promise<InstallmentConfirmationDto> {
-    const row = await this.findOwned(id, houseId);
-    if (row.status === ConfirmationStatus.DISMISSED) return this.toDto(row);
-    if (row.status === ConfirmationStatus.CONFIRMED) {
-      throw new ConflictException('Este recordatorio ya fue confirmado');
-    }
-    await this.repo.update(
-      { id, houseId, status: ConfirmationStatus.PENDING },
-      { status: ConfirmationStatus.DISMISSED },
-    );
-    return this.toDto({ ...row, status: ConfirmationStatus.DISMISSED });
+  async dismiss(id: string, houseId: string, user?: any): Promise<InstallmentConfirmationDto> {
+    return this.repo.manager.transaction(async (manager) => {
+      const row = await manager.findOne(InstallmentConfirmation, {
+        where: { id, houseId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!row) throw new NotFoundException('Recordatorio no encontrado');
+      if (user) assertCanActOnObligation(user, row.obligationType, 'edit');
+      if (row.status === ConfirmationStatus.DISMISSED) return this.toDto(row);
+      if (row.status === ConfirmationStatus.CONFIRMED) {
+        throw new ConflictException('Este recordatorio ya fue confirmado');
+      }
+      row.status = ConfirmationStatus.DISMISSED;
+      const saved = await manager.save(InstallmentConfirmation, row);
+      return this.toDto(saved ?? row);
+    });
   }
 
   /**
@@ -304,34 +421,15 @@ export class InstallmentRemindersService {
     return round2(total);
   }
 
-  private async findOwned(id: string, houseId: string): Promise<InstallmentConfirmation> {
-    const row = await this.repo.findOne({ where: { id, houseId } });
-    if (!row) throw new NotFoundException('Recordatorio no encontrado');
-    return row;
-  }
-
-  /** pending -> confirmed, exactly once. Null when the row was no longer pending. */
-  private async claim(row: InstallmentConfirmation): Promise<InstallmentConfirmation | null> {
-    const confirmedAt = new Date();
-    try {
-      const result = await this.repo.update(
-        { id: row.id, houseId: row.houseId, status: ConfirmationStatus.PENDING },
-        { status: ConfirmationStatus.CONFIRMED, confirmedAt },
-      );
-      if (!result?.affected) return null;
-      return { ...row, status: ConfirmationStatus.CONFIRMED, confirmedAt };
-    } catch (error) {
-      // A concurrent confirm inserted/updated first: the stored row is the answer.
-      if (isUniqueViolation(error)) return null;
-      throw error;
-    }
-  }
-
-  private async applyPayment(row: InstallmentConfirmation, houseId: string): Promise<Record<string, any>> {
+  private async applyPayment(
+    row: InstallmentConfirmation,
+    houseId: string,
+    manager: EntityManager,
+  ): Promise<Record<string, any>> {
     const amount = round2(Number(row.amountLocal));
     switch (row.obligationType) {
       case ObligationType.CUOTA: {
-        const cuota = await this.cuotasService.payInstallment(row.obligationId, houseId);
+        const cuota = await this.cuotasService.payInstallment(row.obligationId, houseId, manager);
         return {
           type: ObligationType.CUOTA,
           obligationId: row.obligationId,
@@ -342,7 +440,12 @@ export class InstallmentRemindersService {
         };
       }
       case ObligationType.LOAN: {
-        const { loan, amount: paid } = await this.loansService.registerPayment(row.obligationId, houseId, amount);
+        const { loan, amount: paid } = await this.loansService.registerPayment(
+          row.obligationId,
+          houseId,
+          amount,
+          manager,
+        );
         return {
           type: ObligationType.LOAN,
           obligationId: row.obligationId,
@@ -354,11 +457,16 @@ export class InstallmentRemindersService {
       case ObligationType.DEBT: {
         // The confirmation id is the abono's client id: a retried confirm can
         // never lower the balance twice.
-        const { debt, payment } = await this.debtsService.registerFixedPayment(row.obligationId, houseId, {
-          id: row.id,
-          amount,
-          note: `Abono fijo mensual ${row.month}`,
-        });
+        const { debt, payment } = await this.debtsService.registerFixedPayment(
+          row.obligationId,
+          houseId,
+          {
+            id: row.id,
+            amount,
+            note: `Abono fijo mensual ${row.month}`,
+          },
+          manager,
+        );
         return {
           type: ObligationType.DEBT,
           obligationId: row.obligationId,
@@ -368,7 +476,12 @@ export class InstallmentRemindersService {
         };
       }
       case ObligationType.CARD_MINIMUM: {
-        const { card, amount: paid } = await this.creditCardsService.registerPayment(row.obligationId, houseId, amount);
+        const { card, amount: paid } = await this.creditCardsService.registerPayment(
+          row.obligationId,
+          houseId,
+          amount,
+          manager,
+        );
         return {
           type: ObligationType.CARD_MINIMUM,
           obligationId: row.obligationId,
