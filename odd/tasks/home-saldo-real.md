@@ -16,8 +16,8 @@ Mobile home hero currently shows the budget's planned surplus (`budget.available
 
 | ID | Specs | Route | Commit |
 | --- | --- | --- | --- |
-| T1 | S2-S5, S7 | writer: backend additive real-month block in `GET /summary` + tests | pending |
-| T2 | S2, S3, S6 | writer: mobile home hero uses the new block (fallback to old value if absent) + tests | pending |
+| T1 | S2-S5, S7 | writer: backend additive real-month block in `GET /summary` + tests | e4c1ba8 (done: focused 19/19, full backend 65 suites/541, tsc 0) |
+| T2 | S2, S3, S6 | writer: mobile home hero uses the new block (fallback to old value if absent) + tests | next commit (done: focused 22/22, full mobile 67 suites/622, tsc 0) |
 | T3 | S1-S7 | verify: backend + mobile suites, independent verifier | pending |
 
 ## Log
@@ -25,3 +25,4 @@ Mobile home hero currently shows the budget's planned surplus (`budget.available
 - L1 (user, original request): "porque el home de la app me dice que me quedan 514 usd si este mes no se ha gastado nada ?"
 - L2 (diagnosis): hero = `budget.available` = planned income − planned expenses − auto debt (`backend/src/budget/budget.service.ts:312`, mapped in `mobile/src/utils/summary.ts:12-16`); real movements, Compras and Salidas are ignored.
 - L3 (user decision): chose "Lo que queda de verdad este mes" (S2).
+- L4 (T1 result): `/summary` now returns `month: { income, spent, remaining }`; spent = gasto movements + Compras + Salidas (`householdExpensesService.sumLocalSpendingForMonth`) + debt abonos (`debtsService.sumPaidForMonth`); no overlap between stores found. Jest must run with arm64 node (`/Users/rid/.nvm/versions/node/v24.20.0/bin`).

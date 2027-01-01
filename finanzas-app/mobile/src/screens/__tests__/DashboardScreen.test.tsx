@@ -220,6 +220,39 @@ describe('DashboardScreen', () => {
     expect(mockNavigate).toHaveBeenCalledWith('Vencimientos');
   });
 
+  it('uses the real month remaining in the hero instead of the planned surplus (S2, S3)', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 0, remaining: 1000 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('+US$ 1,000.00')).toBeTruthy();
+    expect(screen.queryByText('+US$ 400.00')).toBeNull();
+    expect(screen.getByText('US$ 600.00')).toBeTruthy();
+  });
+
+  it('lowers the hero amount as real spending grows', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 250, remaining: 750 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('+US$ 750.00')).toBeTruthy();
+  });
+
+  it('keeps the overspent state when real month remaining is negative (S6)', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 1250, remaining: -250 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('Te pasaste este mes')).toBeTruthy();
+    expect(screen.getByText('US$ -250.00')).toBeTruthy();
+  });
+
   it('renders very large amounts', async () => {
     mockApi({ summary: nested(9999999999.99, 123456789.5, 9876543210.49) });
     renderDashboard();
