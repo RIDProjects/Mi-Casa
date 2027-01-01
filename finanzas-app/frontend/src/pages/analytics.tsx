@@ -5,21 +5,21 @@ import { transactionsAPI } from '../services/api';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, ReferenceLine, LineChart, Line } from 'recharts';
 import { BarChart2, Printer } from 'lucide-react';
 import { fmt, MONTH_NAMES } from '../lib/format';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 import { formatAxisMoney, CHART_GRID_STROKE, CHART_TICK, CHART_TOOLTIP, CHART_TOOLTIP_LABEL, CHART_TOOLTIP_ITEM, CHART_CURSOR, CHART_COLORS } from '../lib/chart';
 
 const ANT_THRESHOLD = 500;
 
 export default function AnalyticsPage() {
-  const now = new Date();
-  const currentYear = now.getFullYear();
+  const { year: currentYear, month: currentMonth } = useVisibleMonth();
   const [selectedYear, setSelectedYear] = useState(currentYear);
 
   const last12Months = useMemo(() => {
     return Array.from({ length: 12 }, (_, i) => {
-      const d = new Date(now.getFullYear(), now.getMonth() - 11 + i);
+      const d = new Date(currentYear, currentMonth - 1 - 11 + i, 1);
       return { year: d.getFullYear(), month: d.getMonth() + 1 };
     });
-  }, []);
+  }, [currentYear, currentMonth]);
 
   const selectedYearMonths = useMemo(() => {
     return Array.from({ length: 12 }, (_, i) => ({ year: selectedYear, month: i + 1 }));
@@ -57,8 +57,8 @@ export default function AnalyticsPage() {
   );
 
   const currentMonthTxResults = useQueries([{
-    queryKey: ['analytics-tx', now.getFullYear(), now.getMonth() + 1],
-    queryFn: () => transactionsAPI.getByMonth(now.getFullYear(), now.getMonth() + 1).then((r: any) => r.data),
+    queryKey: ['analytics-tx', currentYear, currentMonth],
+    queryFn: () => transactionsAPI.getByMonth(currentYear, currentMonth).then((r: any) => r.data),
     staleTime: 5 * 60 * 1000,
   }]);
 
@@ -130,7 +130,7 @@ export default function AnalyticsPage() {
     });
   }, [last12Months, monthlyResults, currentTxData]);
 
-  const currentMonthIndex = now.getMonth() + 1;
+  const currentMonthIndex = currentMonth;
   const prevMonthData = chartData[chartData.length - 2];
   const currentMonthData = chartData[chartData.length - 1];
   const expenseDiff = currentMonthData

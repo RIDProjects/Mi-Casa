@@ -14,6 +14,7 @@ import { ApiTags, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { RecurringTransactionsService } from './recurring-transactions.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { requireHouseId } from '../common/utils/resolve-house-id';
+import { currentMonthInAppTimezone } from '../common/dates';
 import { CreateRecurringTransactionDto } from './dto/create-recurring-transaction.dto';
 import { UpdateRecurringTransactionDto } from './dto/update-recurring-transaction.dto';
 import { User } from '../database/entities/user.entity';
@@ -58,10 +59,12 @@ export class RecurringTransactionsController {
     @Query('year') year?: string,
     @Query('month') month?: string,
   ) {
+    // Default month is the app timezone month (America/Havana), not the server clock.
+    const [appYear, appMonth] = currentMonthInAppTimezone().split('-').map(Number);
     return this.service.generateForMonth(
       requireHouseId(req.user),
-      parseInt(year) || new Date().getFullYear(),
-      parseInt(month) || new Date().getMonth() + 1,
+      parseInt(year) || appYear,
+      parseInt(month) || appMonth,
     );
   }
 }

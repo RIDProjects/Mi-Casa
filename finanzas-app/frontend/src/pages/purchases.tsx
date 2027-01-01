@@ -14,6 +14,7 @@ import { useCurrencyFormatter, toLocalAmount } from '../lib/currency';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { SortableTh } from '../components/ui/SortableTh';
 import { useTableSort } from '../hooks/useTableSort';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 
 const defaultItemForm = { name: '', quantity: 1, unitPrice: 0, currency: '', lugar: '' };
 
@@ -26,9 +27,7 @@ export default function PurchasesPage() {
   const canCreate = hasPermission('purchases', 'create');
   const canDelete = hasPermission('purchases', 'delete');
 
-  const now = new Date();
-  const [year, setYear]                       = useState(now.getFullYear());
-  const [month, setMonth]                     = useState(now.getMonth() + 1);
+  const { year, month, setYear, setMonth } = useVisibleMonth();
   const [showItemModal, setShowItemModal]     = useState(false);
   const [editItem, setEditItem]               = useState<any>(null);
   const [itemForm, setItemForm]               = useState<any>(defaultItemForm);

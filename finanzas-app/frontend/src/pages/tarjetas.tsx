@@ -14,6 +14,7 @@ import ActionButtons from '../components/ui/ActionButtons';
 import { Plus, CreditCard, AlertTriangle, RefreshCw } from 'lucide-react';
 
 import { useCurrencyFormatter } from '../lib/currency';
+import { daysUntilPaymentDay, todayLocalISO } from '../lib/dates';
 import { getErrorMessage } from '../utils/errors';
 import { ProgressBar } from '../components/ui/ProgressBar';
 
@@ -130,6 +131,8 @@ export default function TarjetasPage() {
     totalUtilPct < 50 ? 'text-warn-ink' :
     'text-danger-ink';
 
+  const todayISO = todayLocalISO();
+
   return (
     <Layout>
       <PageHeader
@@ -219,19 +222,8 @@ export default function TarjetasPage() {
                   const utilVariant = util < 30 ? 'green' : util < 60 ? 'amber' : 'red';
                   const utilLabel = util < 30 ? 'Saludable' : util < 60 ? 'Cuidado' : util < 90 ? 'Alto' : 'Crítico';
                   const payDay = Number(c.fechaPago);
-                  let daysLeft: number | null = null;
-                  let urgVariant: 'red' | 'amber' | 'gray' = 'gray';
-                  if (payDay) {
-                    const today = new Date();
-                    const daysInCurrentMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-                    const nextPayment = new Date(today.getFullYear(), today.getMonth(), Math.min(payDay, daysInCurrentMonth));
-                    if (nextPayment <= today) {
-                      const daysInNextMonth = new Date(today.getFullYear(), today.getMonth() + 2, 0).getDate();
-                      nextPayment.setMonth(nextPayment.getMonth() + 1, Math.min(payDay, daysInNextMonth));
-                    }
-                    daysLeft = Math.ceil((nextPayment.getTime() - today.getTime()) / 86400000);
-                    urgVariant = daysLeft <= 3 ? 'red' : daysLeft <= 7 ? 'amber' : 'gray';
-                  }
+                  const daysLeft = payDay ? daysUntilPaymentDay(payDay, todayISO) : null;
+                  const urgVariant: 'red' | 'amber' | 'gray' = daysLeft === null ? 'gray' : daysLeft <= 3 ? 'red' : daysLeft <= 7 ? 'amber' : 'gray';
                   return (
                     <tr key={c.id} className="hover:bg-surface-gray transition-colors">
                       <td className="px-4 py-3">
@@ -243,7 +235,7 @@ export default function TarjetasPage() {
                         </div>
                         <div className="text-xs text-on-surface-variant flex items-center gap-2 mt-0.5">
                           {c.nombreTarjeta}
-                          {daysLeft !== null && <Badge variant={urgVariant}>Pago en {daysLeft}d</Badge>}
+                          {daysLeft !== null && <Badge variant={urgVariant}>{daysLeft === 0 ? 'Pago hoy' : `Pago en ${daysLeft}d`}</Badge>}
                         </div>
                       </td>
                       <td className={`px-4 py-3 text-right font-semibold ${isDebit ? 'text-on-surface' : 'text-danger-ink'}`}>{cfmt(saldo)}</td>

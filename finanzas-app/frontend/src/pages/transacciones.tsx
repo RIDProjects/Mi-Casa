@@ -11,7 +11,8 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGri
 import { MONTH_NAMES } from '../lib/format';
 import { useCurrencyFormatter, formatNumber } from '../lib/currency';
 import { useCurrencyStore } from '../store/currency.store';
-import { parseLocalDate, todayLocalISO } from '../lib/dates';
+import { parseLocalDate, todayLocalISO, toDateInputValue } from '../lib/dates';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 import { getErrorMessage } from '../utils/errors';
 import { SortableTh } from '../components/ui/SortableTh';
 import { useTableSort } from '../hooks/useTableSort';
@@ -34,7 +35,7 @@ const METODO_OPTIONS = [
   { v: 'tarjeta', l: 'Tarjeta' },
 ];
 
-const defaultForm = {
+const buildDefaultForm = () => ({
   tipo: 'gasto',
   concepto: '',
   categoria: '',
@@ -43,7 +44,7 @@ const defaultForm = {
   metodoPago: 'efectivo',
   nombreTarjeta: '',
   fecha: todayLocalISO(),
-};
+});
 
 const TABS = ['Historial', 'Programadas', 'Pendientes'] as const;
 type Tab = typeof TABS[number];
@@ -110,13 +111,11 @@ export default function TransaccionesPage() {
   const { fmt: cfmt } = useCurrencyFormatter();
   const { currencies, rates } = useCurrencyStore();
   const monedaLocal = currencies.find(c => c.isLocal)?.currencyCode ?? '';
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1);
+  const { year, month, setYear, setMonth } = useVisibleMonth();
   const [showModal, setShowModal] = useState(false);
   const [editItem, setEditItem] = useState<any>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [form, setForm] = useState<any>(defaultForm);
+  const [form, setForm] = useState<any>(() => buildDefaultForm());
   const [activeTab, setActiveTab] = useState<Tab>('Historial');
   const [showRecurringModal, setShowRecurringModal] = useState(false);
   const [editRecurringItem, setEditRecurringItem] = useState<any>(null);
@@ -168,7 +167,7 @@ export default function TransaccionesPage() {
   };
 
   const createMut = useMutation((d: any) => transactionsAPI.create(d), {
-    onSuccess: () => { toast.success('Transacción registrada'); setShowModal(false); setForm(defaultForm); refreshCache(); },
+    onSuccess: () => { toast.success('Transacción registrada'); setShowModal(false); setForm(buildDefaultForm()); refreshCache(); },
     onError: (e: any) => { toast.error(getErrorMessage(e)); },
   });
 
@@ -286,7 +285,7 @@ export default function TransaccionesPage() {
       moneda: t.moneda ?? monedaLocal,
       metodoPago: t.metodoPago,
       nombreTarjeta: t.nombreTarjeta || '',
-      fecha: t.fecha?.split('T')[0] ?? defaultForm.fecha,
+      fecha: t.fecha ? toDateInputValue(t.fecha) : todayLocalISO(),
     });
     setEditItem(t);
     setShowModal(true);
@@ -404,7 +403,7 @@ export default function TransaccionesPage() {
             <Download size={15} /> Exportar
           </button>
           <button
-            onClick={() => { setForm(defaultForm); setEditItem(null); setShowModal(true); }}
+            onClick={() => { setForm(buildDefaultForm()); setEditItem(null); setShowModal(true); }}
             className="btn-primary"
           >
             <Plus size={18} /> Nueva transacción

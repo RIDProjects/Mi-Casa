@@ -22,18 +22,11 @@ import {
 import { Skeleton } from '../components/ui/Skeleton';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { MONTHS } from '../lib/format';
+import { hourLocal } from '../lib/dates';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 import { CHART_TOOLTIP, CHART_TOOLTIP_LABEL, CHART_TOOLTIP_ITEM } from '../lib/chart';
 
 const safeNum = (n: unknown): number => { const v = Number(n); return Number.isFinite(v) ? v : 0; };
-
-const currentMonth     = new Date().getMonth() + 1;
-const currentYear      = new Date().getFullYear();
-const currentMonthPad  = String(currentMonth).padStart(2, '0');
-const currentMonthName = MONTHS.find(m => m.value === currentMonthPad)?.label ?? '';
-const GREETING = (() => {
-  const h = new Date().getHours();
-  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-})();
 
 type AdvisoryStatus = 'ok' | 'warning' | 'danger';
 const ADVISORY: Record<AdvisoryStatus, { label: string; sub: string; bg: string; text: string; dot: string }> = {
@@ -50,6 +43,11 @@ export default function Dashboard() {
   const router = useRouter();
   const { hasPermission, isAdminGlobal, isAuthenticated, user } = useAuthStore();
   const { fmt: cfmt } = useCurrencyFormatter();
+  const { year: currentYear, month: currentMonth } = useVisibleMonth();
+  const currentMonthPad  = String(currentMonth).padStart(2, '0');
+  const currentMonthName = MONTHS.find(m => m.value === currentMonthPad)?.label ?? '';
+  const h = hourLocal();
+  const greeting = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
 
   useEffect(() => {
     if (isAuthenticated && isAdminGlobal()) router.replace('/admin');
@@ -70,7 +68,7 @@ export default function Dashboard() {
   const { data: globalSummary, isError: isGlobalSummaryError, refetch: refetchGlobalSummary } = useQuery('globalSummary', () => summaryAPI.getGlobal().then(r => r.data), { retry: false, staleTime: 60000 });
   const { data: insights, isError: isInsightsError, refetch: refetchInsights }      = useQuery('dashboardInsights', () => insightsAPI.get().then(r => r.data), { retry: false, staleTime: 60000 });
   const { data: txSummary, isError: isTxSummaryError, refetch: refetchTxSummary }     = useQuery(
-    ['transactionsDashboard', budgetSummary?.totalMonthlyIncome, budgetSummary?.totalMonthlyExpenses],
+    ['transactionsDashboard', currentYear, currentMonth, budgetSummary?.totalMonthlyIncome, budgetSummary?.totalMonthlyExpenses],
     () => transactionsAPI.getSummary(currentYear, currentMonth, budgetSummary?.totalMonthlyIncome, budgetSummary?.totalMonthlyExpenses),
     { select: d => d.data as { totalIncome: number; totalExpenses: number; expectedExpenses: number } },
   );
@@ -131,7 +129,7 @@ export default function Dashboard() {
       {/* ── Header ── */}
       <div className="mb-8 flex items-start justify-between flex-wrap gap-3">
         <div>
-          <p className="text-sm text-on-surface-variant font-medium">{GREETING}, {user?.name?.split(' ')[0]}</p>
+          <p className="text-sm text-on-surface-variant font-medium">{greeting}, {user?.name?.split(' ')[0]}</p>
           <h1 className="font-page-title text-page-title text-on-surface tracking-tight mt-0.5">
             {currentMonthName} {currentYear}
           </h1>

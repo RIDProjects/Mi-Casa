@@ -169,3 +169,130 @@ describe('HouseholdExpensesService (multi-currency)', () => {
     });
   });
 });
+
+/**
+ * S4: household_expenses.month always derives from its own fecha, and date
+ * inputs are normalized to YYYY-MM-DD in America/Havana before storing.
+ */
+describe('HouseholdExpensesService (date normalization and month from fecha)', () => {
+  let service: HouseholdExpensesService;
+  let repo: jest.Mocked<Repository<HouseholdExpense>>;
+  let listRepo: jest.Mocked<Repository<PurchaseList>>;
+  let houseCurrenciesService: jest.Mocked<HouseCurrenciesService>;
+
+  const HOUSE_ID = 'house-1';
+
+  beforeEach(() => {
+    repo = {
+      create: jest.fn((data) => data),
+      save: jest.fn(async (data) => ({ id: 'expense-1', createdAt: new Date(), ...data })),
+      find: jest.fn(),
+      findOne: jest.fn(),
+      remove: jest.fn(),
+    } as unknown as jest.Mocked<Repository<HouseholdExpense>>;
+
+    listRepo = { findOne: jest.fn() } as unknown as jest.Mocked<Repository<PurchaseList>>;
+
+    houseCurrenciesService = {
+      resolveRateToLocal: jest.fn().mockResolvedValue({ localCode: 'CUP', rate: 1 }),
+      findByHouse: jest.fn(),
+      getRates: jest.fn(),
+    } as unknown as jest.Mocked<HouseCurrenciesService>;
+
+    service = new HouseholdExpensesService(repo, listRepo, houseCurrenciesService);
+  });
+
+  it('derives month from fecha on create and ignores a mismatching client mes', async () => {
+    const result = await service.create(
+      { fecha: '2026-01-15', descripcion: 'Cena', monto: 100, moneda: 'CUP', mes: '2026-03' },
+      HOUSE_ID,
+    );
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-01-15', month: '2026-01' }),
+    );
+    expect(result.mes).toBe('2026-01');
+  });
+
+  it('normalizes an ISO timestamp on create and derives month from the Havana date', async () => {
+    await service.create(
+      { fecha: '2026-02-01T02:00:00Z', descripcion: 'Cena', monto: 100, moneda: 'CUP', mes: '2026-02' },
+      HOUSE_ID,
+    );
+
+    expect(houseCurrenciesService.resolveRateToLocal).toHaveBeenCalledWith(HOUSE_ID, 'CUP', '2026-01-31');
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-01-31', month: '2026-01' }),
+    );
+  });
+
+  it('recomputes month and normalizes the date when fecha changes on update', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 'expense-1',
+      date: '2026-01-10',
+      description: 'Old',
+      category: 'Otros',
+      amount: 100,
+      currencyCode: 'CUP',
+      exchangeRate: 1,
+      amountLocal: 100,
+      place: null,
+      month: '2026-01',
+    } as unknown as HouseholdExpense);
+
+    const result = await service.update('expense-1', HOUSE_ID, {
+      fecha: '2026-03-05',
+      mes: '2026-01',
+    });
+
+    expect(houseCurrenciesService.resolveRateToLocal).toHaveBeenCalledWith(HOUSE_ID, 'CUP', '2026-03-05');
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-03-05', month: '2026-03' }),
+    );
+    expect(result.mes).toBe('2026-03');
+  });
+
+  it('normalizes an ISO timestamp fecha on update before deriving the month', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 'expense-1',
+      date: '2026-01-10',
+      description: 'Old',
+      category: 'Otros',
+      amount: 100,
+      currencyCode: 'CUP',
+      exchangeRate: 1,
+      amountLocal: 100,
+      place: null,
+      month: '2026-01',
+    } as unknown as HouseholdExpense);
+
+    const result = await service.update('expense-1', HOUSE_ID, { fecha: '2026-02-01T02:00:00Z' });
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-01-31', month: '2026-01' }),
+    );
+    expect(result.fecha).toBe('2026-01-31');
+  });
+
+  it('ignores a mismatching client mes on update when fecha does not change', async () => {
+    repo.findOne.mockResolvedValue({
+      id: 'expense-1',
+      date: '2026-01-10',
+      description: 'Old',
+      category: 'Otros',
+      amount: 100,
+      currencyCode: 'CUP',
+      exchangeRate: 1,
+      amountLocal: 100,
+      place: null,
+      month: '2026-01',
+    } as unknown as HouseholdExpense);
+
+    const result = await service.update('expense-1', HOUSE_ID, { lugar: 'Nuevo', mes: '2026-05' });
+
+    expect(repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({ date: '2026-01-10', month: '2026-01' }),
+    );
+    expect(result.mes).toBe('2026-01');
+  });
+});

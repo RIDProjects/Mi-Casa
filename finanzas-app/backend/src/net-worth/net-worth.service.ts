@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Asset, AssetType } from '../database/entities/asset.entity';
 import { NetWorthSnapshot } from '../database/entities/net-worth-snapshot.entity';
+import { currentMonthInAppTimezone } from '../common/dates';
 
 interface AssetFrontendDto {
   nombre?: string;
@@ -41,9 +42,11 @@ export class NetWorthService {
     };
   }
 
+  // First day of the current month in the app timezone (America/Havana), so a
+  // snapshot taken late on the last Havana day of the month never lands in the
+  // next month because of the server clock.
   private currentMonthFirstDay(): string {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`;
+    return `${currentMonthInAppTimezone()}-01`;
   }
 
   async saveSnapshot(houseId: string, totalAssets: number, totalLiabilities: number) {

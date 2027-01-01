@@ -12,7 +12,7 @@ import { InvestmentsService } from '../investments/investments.service';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
 import { HouseholdExpensesService } from '../household-expenses/household-expenses.service';
 import { TransactionType } from '../database/entities/transaction.entity';
-import { clampDay, currentMonthInAppTimezone, daysBetween, todayInAppTimezone } from '../common/dates';
+import { clampDay, currentMonthInAppTimezone, daysBetween, shiftMonth, todayInAppTimezone } from '../common/dates';
 
 export interface UpcomingBill {
   type: string;
@@ -227,16 +227,20 @@ export class SummaryService {
   }
 
   async getSpendingInsights(houseId: string) {
-    const now = new Date();
-    const sixMonthsAgo = new Date(now);
-    sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 6);
-
-    const startDate = todayInAppTimezone(sixMonthsAgo);
-    const endDate = todayInAppTimezone(now);
+    // Window: the current calendar month plus the 5 previous ones, computed in
+    // the app timezone (America/Havana) with clamped month arithmetic
+    // (shiftMonth) — never Date.setMonth, which overflows on the 29th-31st
+    // (e.g. 31 Mar minus 1 month = 3 Mar) — nor UTC toISOString.
+    // The partial current month IS included in the totals, as it was before;
+    // each average divides by the number of months of the window that
+    // actually have records of that kind (never a hardcoded 6), so a house
+    // with fewer months of history is not understated. If there are no
+    // records at all the average is 0.
+    const startDate = `${shiftMonth(currentMonthInAppTimezone(), -5)}-01`;
+    const endDate = todayInAppTimezone();
 
     const transactions = await this.transactionsService.findByRange(houseId, startDate, endDate);
 
-    const MONTHS = 6;
     const expenseTxs = transactions.filter(t => t.type === TransactionType.EXPENSE);
     const incomeTxs = transactions.filter(
       t => t.type === TransactionType.FIXED_INCOME || t.type === TransactionType.VARIABLE_INCOME,
@@ -245,8 +249,13 @@ export class SummaryService {
     const totalExpenses = expenseTxs.reduce((s, t) => s + Number(t.amount), 0);
     const totalIncome = incomeTxs.reduce((s, t) => s + Number(t.amount), 0);
 
-    const monthlyAverageExpenses = totalExpenses / MONTHS;
-    const monthlyAverageIncome = totalIncome / MONTHS;
+    const monthsCovered = (rows: { date?: string | Date }[]) =>
+      new Set(rows.map(t => String(t.date ?? '').slice(0, 7)).filter(Boolean)).size;
+    const expenseMonths = monthsCovered(expenseTxs);
+    const incomeMonths = monthsCovered(incomeTxs);
+
+    const monthlyAverageExpenses = expenseMonths > 0 ? totalExpenses / expenseMonths : 0;
+    const monthlyAverageIncome = incomeMonths > 0 ? totalIncome / incomeMonths : 0;
 
     const catMap: Record<string, number> = {};
     for (const t of expenseTxs) {

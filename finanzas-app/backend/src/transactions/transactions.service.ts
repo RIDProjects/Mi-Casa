@@ -5,6 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Between } from 'typeorm';
 import { Transaction, TransactionType, PaymentMethod } from '../database/entities/transaction.entity';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
+import { normalizeDateToAppTimezone } from '../common/dates';
 
 export type Thermometer = 'on_track' | 'near_limit' | 'over_budget';
 
@@ -52,6 +53,12 @@ export class TransactionsService {
     if (type !== 'gasto' || !isFood(dto.categoria)) return;
     if (existing && existing.type === 'gasto' && isFood(existing.category)) return;
     throw new BadRequestException('La comida se registra desde Compra (botón +). Usa Compra para las compras o Salida para comer fuera.');
+  }
+
+  // S4: a stored movement's date is always the Havana calendar date (YYYY-MM-DD).
+  private withNormalizedDate(dto: any): any {
+    if (typeof dto?.fecha !== 'string' || dto.fecha === '') return dto;
+    return { ...dto, fecha: normalizeDateToAppTimezone(dto.fecha) };
   }
 
   private fromFrontend(dto: any): Partial<Transaction> {
@@ -129,20 +136,21 @@ export class TransactionsService {
   }
 
   async create(dto: any, houseId: string): Promise<any> {
-    this.assertNotNewFoodExpense(dto);
+    const normalized = this.withNormalizedDate(dto);
+    this.assertNotNewFoodExpense(normalized);
     // A retried send of the same client id returns the movement already stored instead of duplicating it.
-    const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwned(id));
+    const existing = await reuseByClientId(normalized.id, houseId, (id) => this.loadOwned(id));
     if (existing) return this.toFrontend(existing);
-    const amounts = await this.resolveAmounts(dto, houseId);
+    const amounts = await this.resolveAmounts(normalized, houseId);
     const tx = this.txRepo.create({
-      ...(dto.id ? { id: dto.id } : {}),
-      ...this.fromFrontend(dto),
+      ...(normalized.id ? { id: normalized.id } : {}),
+      ...this.fromFrontend(normalized),
       ...amounts,
       house: { id: houseId } as any,
     });
     const saved = await saveOrReuse(
       () => this.txRepo.save(tx),
-      async () => (dto.id ? (await this.loadOwned(dto.id))?.row ?? null : null),
+      async () => (normalized.id ? (await this.loadOwned(normalized.id))?.row ?? null : null),
     );
     return this.toFrontend(saved);
   }
@@ -155,9 +163,10 @@ export class TransactionsService {
   async update(id: string, houseId: string, dto: any): Promise<any> {
     const tx = await this.txRepo.findOne({ where: { id, house: { id: houseId } } });
     if (!tx) throw new NotFoundException('Transacción no encontrada');
-    this.assertNotNewFoodExpense(dto, tx);
-    const amounts = await this.resolveAmounts(dto, houseId);
-    Object.assign(tx, this.fromFrontend(dto), amounts);
+    const normalized = this.withNormalizedDate(dto);
+    this.assertNotNewFoodExpense(normalized, tx);
+    const amounts = await this.resolveAmounts(normalized, houseId);
+    Object.assign(tx, this.fromFrontend(normalized), amounts);
     return this.toFrontend(await this.txRepo.save(tx));
   }
 
