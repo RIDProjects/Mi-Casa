@@ -23,3 +23,23 @@ describe('CreateHouseholdExpenseDto categoria', () => {
     },
   );
 });
+
+describe('CreateHouseholdExpenseDto fecha normalization (America/Havana)', () => {
+  it('normalizes an ISO timestamp to the Havana calendar date', async () => {
+    const dto = plainToInstance(CreateHouseholdExpenseDto, {
+      ...base,
+      fecha: '2026-02-01T02:00:00Z',
+      mes: '2026-02',
+    });
+
+    expect(dto.fecha).toBe('2026-01-31');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+
+  it('keeps a plain YYYY-MM-DD date unchanged', async () => {
+    const dto = plainToInstance(CreateHouseholdExpenseDto, base);
+
+    expect(dto.fecha).toBe('2026-11-05');
+    expect(await validate(dto)).toHaveLength(0);
+  });
+});
