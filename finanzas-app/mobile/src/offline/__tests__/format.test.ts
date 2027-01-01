@@ -1,4 +1,4 @@
-import { formatAgo } from '../format';
+import { formatAgo, formatSavedOn } from '../format';
 
 describe('formatAgo', () => {
   const now = new Date(2026, 11, 4, 12, 0, 0).getTime();
@@ -22,5 +22,14 @@ describe('formatAgo', () => {
   });
   it('never shows a negative time', () => {
     expect(formatAgo(now + 5_000, now)).toBe('hace unos segundos');
+  });
+});
+
+describe('formatSavedOn', () => {
+  it('uses the Havana calendar day, not the device or UTC day', () => {
+    // 2026-10-31 23:00 Havana (UTC-4) is already 1 Nov in UTC.
+    expect(formatSavedOn(new Date('2026-11-01T03:00:00Z').getTime())).toBe('Datos guardados el 31/10/2026');
+    // 2026-11-01 00:30 Havana is still 1 Nov in Havana (UTC-4, DST ends at 01:00).
+    expect(formatSavedOn(new Date('2026-11-01T04:30:00Z').getTime())).toBe('Datos guardados el 01/11/2026');
   });
 });

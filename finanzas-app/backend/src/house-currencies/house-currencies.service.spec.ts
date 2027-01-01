@@ -249,6 +249,98 @@ describe('HouseCurrenciesService inverse-rate fallback', () => {
   });
 });
 
+/**
+ * S7: snapshot rate lookup for historical records. Rate on/before the record
+ * date first; the earliest later rate is only a flagged last resort.
+ */
+describe('HouseCurrenciesService.resolveSnapshotRate', () => {
+  let service: HouseCurrenciesService;
+  let repo: jest.Mocked<Repository<HouseCurrency>>;
+  let ratesRepo: jest.Mocked<Repository<ExchangeRate>>;
+  let queryBuilder: { where: jest.Mock; andWhere: jest.Mock; orderBy: jest.Mock; getOne: jest.Mock };
+
+  const HOUSE_ID = 'house-1';
+
+  beforeEach(() => {
+    queryBuilder = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getOne: jest.fn(),
+    };
+    repo = { findOne: jest.fn() } as unknown as jest.Mocked<Repository<HouseCurrency>>;
+    ratesRepo = {
+      findOne: jest.fn(),
+      createQueryBuilder: jest.fn().mockReturnValue(queryBuilder),
+    } as unknown as jest.Mocked<Repository<ExchangeRate>>;
+    service = new HouseCurrenciesService(repo, ratesRepo, {} as any);
+    (service as any).getLocalCurrency = jest
+      .fn()
+      .mockResolvedValue({ currencyCode: 'CUP', isLocal: true });
+  });
+
+  it('returns rate 1 for the local currency without querying rates', async () => {
+    const result = await (service as any).resolveSnapshotRate(HOUSE_ID, 'CUP', '2026-01-15');
+
+    expect(result).toEqual({ localCode: 'CUP', rate: 1, usedLaterRate: false });
+    expect(ratesRepo.createQueryBuilder).not.toHaveBeenCalled();
+  });
+
+  it('uses the newest rate on/before the record date', async () => {
+    queryBuilder.getOne.mockResolvedValueOnce({ rate: 380 });
+
+    const result = await (service as any).resolveSnapshotRate(HOUSE_ID, 'USD', '2026-01-15');
+
+    expect(result).toEqual({ localCode: 'CUP', rate: 380, usedLaterRate: false });
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith('er.date <= :onDate', {
+      onDate: '2026-01-15',
+    });
+  });
+
+  it('inverts the opposite-direction rate on/before the record date', async () => {
+    queryBuilder.getOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ rate: 0.0025 });
+
+    const result = await (service as any).resolveSnapshotRate(HOUSE_ID, 'USD', '2026-01-15');
+
+    expect(result.localCode).toBe('CUP');
+    expect(result.rate).toBeCloseTo(400, 6);
+    expect(result.usedLaterRate).toBe(false);
+  });
+
+  it('falls back to the EARLIEST later rate only when none exists on/before the date', async () => {
+    queryBuilder.getOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ rate: 410 });
+
+    const result = await (service as any).resolveSnapshotRate(HOUSE_ID, 'USD', '2026-01-15');
+
+    expect(result).toEqual({ localCode: 'CUP', rate: 410, usedLaterRate: true });
+    expect(queryBuilder.andWhere).toHaveBeenCalledWith('er.date > :onDate', {
+      onDate: '2026-01-15',
+    });
+    expect(queryBuilder.orderBy).toHaveBeenCalledWith('er.date', 'ASC');
+  });
+
+  it('returns null instead of fabricating a rate when none exists', async () => {
+    queryBuilder.getOne.mockResolvedValue(null);
+
+    const result = await (service as any).resolveSnapshotRate(HOUSE_ID, 'USD', '2026-01-15');
+
+    expect(result).toBeNull();
+  });
+
+  it('returns null when the house has no local currency', async () => {
+    (service as any).getLocalCurrency = jest.fn().mockResolvedValue(null);
+
+    const result = await (service as any).resolveSnapshotRate(HOUSE_ID, 'USD', '2026-01-15');
+
+    expect(result).toBeNull();
+  });
+});
+
 describe('HouseCurrenciesService.setLocal', () => {
   const HOUSE_ID = 'house-1';
   const USD = { id: 'u', currencyCode: 'USD', isLocal: true, isActive: true };

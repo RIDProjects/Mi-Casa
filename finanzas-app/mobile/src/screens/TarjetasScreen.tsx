@@ -8,6 +8,8 @@ import { creditCardsService } from '../services/creditCards.service';
 import { CardPaymentType, CreditCard } from '../types';
 import { useMoney } from '../hooks/useMoney';
 import { useManualRefresh } from '../hooks/useManualRefresh';
+import { useCurrentDate } from '../hooks/useCurrentDate';
+import { daysUntilPayDay } from '../utils/dates';
 import { RootStackParamList } from '../navigation/types';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius } from '../theme/tokens';
@@ -24,25 +26,10 @@ const ADVISORY: Record<CardPaymentType, { label: string; tone: Tone }> = {
   partial: { label: 'Pago parcial', tone: 'info' },
 };
 
-const MS_PER_DAY = 86400000;
-
 // Same thresholds as the web page: the badge/bar per card and the global total.
 const cardTone = (pct: number): Tone => (pct < 30 ? 'ok' : pct < 60 ? 'warn' : 'danger');
 const cardLabel = (pct: number): string => (pct < 30 ? 'Saludable' : pct < 60 ? 'Cuidado' : pct < 90 ? 'Alto' : 'Crítico');
 const globalTone = (pct: number): Tone => (pct < 30 ? 'ok' : pct < 50 ? 'warn' : 'danger');
-
-// Days until the next payment day (this month, or next month when it has passed).
-const daysUntilPayment = (payDay: number): number | null => {
-  if (!payDay) return null;
-  const today = new Date();
-  const daysThisMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
-  const next = new Date(today.getFullYear(), today.getMonth(), Math.min(payDay, daysThisMonth));
-  if (next <= today) {
-    const daysNextMonth = new Date(today.getFullYear(), today.getMonth() + 2, 0).getDate();
-    next.setMonth(next.getMonth() + 1, Math.min(payDay, daysNextMonth));
-  }
-  return Math.ceil((next.getTime() - today.getTime()) / MS_PER_DAY);
-};
 
 const createStyles = (c: ThemeColors) =>
   StyleSheet.create({
@@ -77,10 +64,12 @@ const createStyles = (c: ThemeColors) =>
 
 function CardRow({
   item,
+  todayISO,
   onEdit,
   onDelete,
 }: {
   item: CreditCard;
+  todayISO: string;
   onEdit: (item: CreditCard) => void;
   onDelete: (item: CreditCard) => void;
 }) {
@@ -115,8 +104,10 @@ function CardRow({
   const limite = Number(item.lineaCredito || 0);
   const util = limite > 0 ? (saldo / limite) * 100 : 0;
   const tone = cardTone(util);
-  const daysLeft = daysUntilPayment(Number(item.fechaPago));
+  // 0 on the payment day itself; pay days past the month end clamp to its last day.
+  const daysLeft = daysUntilPayDay(Number(item.fechaPago), todayISO);
   const urgency: Tone = daysLeft === null ? 'neutral' : daysLeft <= 3 ? 'danger' : daysLeft <= 7 ? 'warn' : 'neutral';
+  const countdownLabel = daysLeft === 0 ? 'Pago hoy' : `Pago en ${daysLeft}d`;
   const advisory = ADVISORY[item.tipoPago];
   const dates = [item.fechaCorte && `Corte: día ${item.fechaCorte}`, item.fechaPago && `Pago: día ${item.fechaPago}`]
     .filter(Boolean)
@@ -159,7 +150,7 @@ function CardRow({
 
         <View style={styles.badges}>
           {advisory && <Badge label={advisory.label} tone={advisory.tone} />}
-          {daysLeft !== null && <Badge label={`Pago en ${daysLeft}d`} tone={urgency} />}
+          {daysLeft !== null && <Badge label={countdownLabel} tone={urgency} />}
         </View>
         {!!dates && <Text style={styles.meta}>{dates}</Text>}
         {item.pagoMinimo != null && <Text style={styles.meta}>{`Pago mínimo: ${fmt(Number(item.pagoMinimo))}`}</Text>}
@@ -181,6 +172,7 @@ function SkeletonBlocks() {
 
 export default function TarjetasScreen() {
   const hasPending = usePendingCount(['credit-card']) > 0;
+  const { todayISO } = useCurrentDate();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const fmt = useMoney();
@@ -285,6 +277,7 @@ export default function TarjetasScreen() {
           <Reveal index={Math.min(index, 6) + 1}>
             <CardRow
               item={item}
+              todayISO={todayISO}
               onEdit={(card) => navigation.navigate('TarjetaForm', { card })}
               onDelete={confirmDelete}
             />

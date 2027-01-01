@@ -14,10 +14,8 @@ import PatrimonioScreen from '../PatrimonioScreen';
 import { netWorthService } from '../../services/netWorth.service';
 
 // Pin "today" so the month-over-month figure does not depend on the real date.
-jest.mock('../../utils/dates', () => ({
-  ...jest.requireActual('../../utils/dates'),
-  currentMonthLocal: () => '2026-11',
-}));
+const mockCurrent = { todayISO: '2026-11-15', month: '2026-11', year: 2026, monthNumber: 11, day: 15 };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockCurrent }));
 
 jest.mock('../../services/netWorth.service', () => ({
   netWorthService: { getOverview: jest.fn(), getHistory: jest.fn() },

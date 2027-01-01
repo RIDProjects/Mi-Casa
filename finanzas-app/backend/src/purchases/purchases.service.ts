@@ -6,6 +6,7 @@ import { PurchaseList } from '../database/entities/purchase-list.entity';
 import { BudgetService } from '../budget/budget.service';
 import { PurchaseItem, PurchaseStatus } from '../database/entities/purchase-item.entity';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
+import { todayInAppTimezone } from '../common/dates';
 
 type Rates = Record<string, number | null> | undefined;
 
@@ -21,6 +22,37 @@ export class PurchasesService {
 
   private async getRates(houseId: string): Promise<Rates> {
     return this.houseCurrenciesService ? this.houseCurrenciesService.getRates(houseId) : undefined;
+  }
+
+  /**
+   * Snapshot of a purchase item in the house local currency (S7). Purchase
+   * items have no explicit date column: their date is `createdAt`, taken in
+   * the app timezone (America/Havana). The rate lookup uses the newest rate
+   * on/before that date; the earliest later rate is only a last resort.
+   * Returns null when the service/rate is unavailable (snapshot stays null
+   * and reads fall back to read-time conversion).
+   */
+  private async resolveSnapshot(
+    houseId: string,
+    quantity: number,
+    unitPrice: number,
+    currency: string | null | undefined,
+    onDate: string,
+  ): Promise<{ amountLocal: number; exchangeRate: number } | null> {
+    if (!this.houseCurrenciesService) return null;
+    const resolved = await this.houseCurrenciesService.resolveSnapshotRate(houseId, currency, onDate);
+    if (!resolved) return null;
+    const amount = quantity * unitPrice;
+    return {
+      amountLocal: Math.round(amount * resolved.rate * 100) / 100,
+      exchangeRate: resolved.rate,
+    };
+  }
+
+  /** App-timezone calendar date of the item (createdAt; falls back to today). */
+  private itemDate(item: { createdAt?: Date | string }): string {
+    const raw = item?.createdAt ? new Date(item.createdAt) : null;
+    return raw && !Number.isNaN(raw.getTime()) ? todayInAppTimezone(raw) : todayInAppTimezone();
   }
 
   private formatItemResponse(item: PurchaseItem): any {
@@ -95,7 +127,12 @@ export class PurchasesService {
     // A retried send of the same client id returns the line already stored instead of duplicating it.
     const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwnedItem(id));
     if (existing) return this.formatItemResponse(existing);
-    const item = this.itemRepo.create({ ...dto, list });
+    const quantity = Number(dto.quantity ?? 0);
+    const unitPrice = Number(dto.unitPrice ?? 0);
+    const snapshot = await this.resolveSnapshot(
+      houseId, quantity, unitPrice, dto.currency, todayInAppTimezone(),
+    );
+    const item = this.itemRepo.create({ ...dto, list, ...(snapshot ?? {}) });
     const saved = await saveOrReuse(
       () => this.itemRepo.save(item as unknown as PurchaseItem),
       async () => (dto.id ? (await this.loadOwnedItem(dto.id))?.row ?? null : null),
@@ -116,7 +153,28 @@ export class PurchasesService {
       .where('i.id = :itemId AND house.id = :houseId', { itemId, houseId })
       .getOne();
     if (!item) throw new NotFoundException('Producto no encontrado');
+    const oldQuantity = Number(item.quantity ?? 0);
+    const oldUnitPrice = Number(item.unitPrice ?? 0);
+    const oldCurrency = item.currency ?? null;
+    const newQuantity = dto.quantity !== undefined ? Number(dto.quantity) : oldQuantity;
+    const newUnitPrice = dto.unitPrice !== undefined ? Number(dto.unitPrice) : oldUnitPrice;
+    const newCurrency = dto.currency !== undefined ? dto.currency : oldCurrency;
+    const existingDate = this.itemDate(item);
+    const incomingDate = typeof dto.fecha === 'string' && dto.fecha ? dto.fecha.slice(0, 10) : existingDate;
+    const changed =
+      newQuantity !== oldQuantity ||
+      newUnitPrice !== oldUnitPrice ||
+      (newCurrency ?? null) !== oldCurrency ||
+      incomingDate !== existingDate;
+
     Object.assign(item, dto);
+    if (changed) {
+      const snapshot = await this.resolveSnapshot(
+        houseId, newQuantity, newUnitPrice, newCurrency, incomingDate,
+      );
+      item.amountLocal = snapshot?.amountLocal ?? null;
+      item.exchangeRate = snapshot?.exchangeRate ?? null;
+    }
     const saved = await this.itemRepo.save(item);
     return this.formatItemResponse(saved);
   }
@@ -134,13 +192,17 @@ export class PurchasesService {
   }
 
   /**
-   * Item totals are converted to the house local currency with the latest rate. Items without a
-   * currency are local; an item whose currency has no rate is left out and reported in missingRates.
+   * Item totals in the house local currency. Uses the stored `amountLocal`
+   * snapshot (S7) so past months never change when rates update; only rows
+   * without a snapshot fall back to read-time conversion with `rates`.
+   * Items without a currency are local; an item whose currency has no rate is
+   * left out and reported in missingRates.
    */
   private calcSummary(list: PurchaseList, rates?: Rates) {
     const items = list.items || [];
     const missing = new Set<string>();
     const total = items.reduce((s, i) => {
+      if (i.amountLocal != null) return s + Number(i.amountLocal);
       const amount = Number(i.quantity || 0) * Number(i.unitPrice || 0);
       if (!rates || !i.currency) return s + amount;
       const rate = rates[i.currency];

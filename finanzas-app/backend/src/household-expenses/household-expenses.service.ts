@@ -286,10 +286,13 @@ export class HouseholdExpensesService {
   }
 
   /**
-   * Groups market purchase items by place, converting each item to the house
-   * local currency with `rates` (code → rate to local, null when unknown).
-   * Items whose currency has no rate are excluded from the total and counted
-   * in `unconvertedItems`. `totalCUP` is kept as a legacy alias of `totalLocal`.
+   * Groups market purchase items by place in the house local currency. Uses
+   * each item's stored `amountLocal` snapshot (S7) so past months never
+   * change when rates update; only rows without a snapshot fall back to
+   * read-time conversion with `rates` (code → rate to local, null when
+   * unknown). Items whose currency has no rate are excluded from the total
+   * and counted in `unconvertedItems`. `totalCUP` is kept as a legacy alias
+   * of `totalLocal`.
    */
   private calcComprasPorLugar(
     items: PurchaseItem[],
@@ -300,6 +303,10 @@ export class HouseholdExpensesService {
     items.forEach(item => {
       const lugar = item.lugar?.trim() || 'Sin especificar';
       const entry = (map[lugar] ??= { total: 0, unconverted: 0 });
+      if (item.amountLocal != null) {
+        entry.total += Number(item.amountLocal);
+        return;
+      }
       const code = item.currency || localCode;
       const rate = code && code === localCode ? 1 : code ? rates[code] : undefined;
       if (!rate || rate <= 0) {

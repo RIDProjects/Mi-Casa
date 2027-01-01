@@ -21,6 +21,7 @@ import { formatMoney, formatCurrencyTotals } from '../../utils/currency';
 import { GastosStackParamList } from '../../navigation/types';
 import { useManualRefresh } from '../../hooks/useManualRefresh';
 import { useKeyboardInset } from '../../hooks/useKeyboardInset';
+import { useCurrentDate } from '../../hooks/useCurrentDate';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
 import type { ThemeColors } from '../../theme/tokens';
@@ -119,8 +120,8 @@ export default function ShoppingListScreen() {
   const qc = useQueryClient();
   const { ref: layoutRef, inset: keyboardInset } = useKeyboardInset();
 
-  const now = new Date();
-  const monthStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  // The list is the Havana current month and follows it when the month rolls over (S3, S5).
+  const { month: monthStr } = useCurrentDate();
   const listsQKey = ['purchaseLists'];
 
   const {

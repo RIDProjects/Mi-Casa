@@ -2,6 +2,7 @@ import { render, screen, act } from '@testing-library/react-native';
 import OfflineBanner from '../OfflineBanner';
 import { ThemeProvider } from '../../theme/ThemeContext';
 import { markOffline, markOnline, resetConnectivityForTests } from '../../offline/connectivity';
+import { recordServedFromCache, resetServedCacheForTests } from '../../offline/servedCache';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -13,9 +14,11 @@ describe('OfflineBanner', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     resetConnectivityForTests();
+    resetServedCacheForTests();
   });
   afterEach(() => {
     resetConnectivityForTests();
+    resetServedCacheForTests();
     jest.useRealTimers();
   });
 
@@ -51,5 +54,31 @@ describe('OfflineBanner', () => {
     renderBanner();
     act(() => markOffline());
     expect(screen.getByRole('alert')).toBeTruthy();
+  });
+
+  it('shows the Havana day the displayed data was saved when it came from cache', () => {
+    jest.setSystemTime(new Date('2026-11-05T15:00:00Z'));
+    // 2026-10-31 23:00 Havana (already 1 Nov in UTC).
+    recordServedFromCache(new Date('2026-11-01T03:00:00Z').getTime());
+    renderBanner();
+    act(() => markOffline());
+    expect(screen.getByText('Datos guardados el 31/10/2026')).toBeTruthy();
+  });
+
+  it('shows the oldest saved time when several cached responses are on screen', () => {
+    recordServedFromCache(new Date('2026-11-05T12:00:00Z').getTime());
+    recordServedFromCache(new Date('2026-11-01T03:00:00Z').getTime());
+    renderBanner();
+    act(() => markOffline());
+    expect(screen.getByText('Datos guardados el 31/10/2026')).toBeTruthy();
+  });
+
+  it('keeps the saved-on notice while cached data is shown even after the connection returns', () => {
+    recordServedFromCache(new Date('2026-11-01T03:00:00Z').getTime());
+    renderBanner();
+    act(() => markOffline());
+    act(() => markOnline());
+    expect(screen.queryByText('Sin conexión')).toBeNull();
+    expect(screen.getByText('Datos guardados el 31/10/2026')).toBeTruthy();
   });
 });

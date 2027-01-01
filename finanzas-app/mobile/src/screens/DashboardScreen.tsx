@@ -11,6 +11,7 @@ import { creditCardsService } from '../services/creditCards.service';
 import { cuotasService } from '../services/cuotas.service';
 import { transactionsService } from '../services/transactions.service';
 import { useManualRefresh } from '../hooks/useManualRefresh';
+import { useCurrentDate } from '../hooks/useCurrentDate';
 import { useAuth } from '../context/AuthContext';
 import { hasModule } from '../utils/modules';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
@@ -18,7 +19,7 @@ import { fonts, radius, Tone, toneInk, toneTint } from '../theme/tokens';
 import type { ThemeColors } from '../theme/tokens';
 import { RootStackParamList } from '../navigation/types';
 import { formatMoney } from '../utils/currency';
-import { parseLocalDate } from '../utils/dates';
+import { daysInMonth, parseLocalDate } from '../utils/dates';
 import { Card, ErrorState, ProgressBar, ProgressRing, Reveal, Screen, Skeleton } from '../components/ui';
 import { StatCard } from '../components/common/StatCard';
 import { DebtHealthCard } from '../components/common/DebtHealthCard';
@@ -159,8 +160,8 @@ export default function DashboardScreen() {
   const navigation = useNavigation<Nav>();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const now = new Date();
-  const monthName = MONTH_NAMES[now.getMonth()];
+  const current = useCurrentDate();
+  const monthName = MONTH_NAMES[current.monthNumber - 1];
 
   const {
     data: summary,
@@ -202,9 +203,9 @@ export default function DashboardScreen() {
   });
 
   const { data: monthTransactions = [] } = useQuery({
-    queryKey: ['transactions-recent', now.getFullYear(), now.getMonth() + 1],
+    queryKey: ['transactions-recent', current.year, current.monthNumber],
     refetchInterval: pollInterval,
-    queryFn: () => transactionsService.getByMonth(now.getFullYear(), now.getMonth() + 1),
+    queryFn: () => transactionsService.getByMonth(current.year, current.monthNumber),
     staleTime: 0,
     retry: 1,
   });
@@ -270,14 +271,15 @@ export default function DashboardScreen() {
 
   const showSummary = !isLoading && !isError;
 
-  const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
+  const daysLeft = daysInMonth(current.year, current.monthNumber) - current.day + 1;
   const perDay = heroAmount > 0 && daysLeft > 0 ? heroAmount / daysLeft : 0;
   const recent = [...monthTransactions]
     .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0))
     .slice(0, 3);
+  const todayStart = parseLocalDate(current.todayISO).getTime();
   const relativeDay = (iso: string): string => {
     const date = parseLocalDate(iso);
-    const diff = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
+    const diff = Math.round((todayStart - new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()) / 86400000);
     if (diff === 0) return 'Hoy';
     if (diff === 1) return 'Ayer';
     return `${date.getDate()} ${MONTH_NAMES[date.getMonth()].slice(0, 3).toLowerCase()}`;
@@ -291,7 +293,7 @@ export default function DashboardScreen() {
             <Text style={styles.greeting} numberOfLines={1} adjustsFontSizeToFit>
               {getGreeting()}, {user?.name?.split(' ')[0] ?? 'usuario'}
             </Text>
-            <Text style={styles.subheading}>{monthName} {now.getFullYear()}</Text>
+            <Text style={styles.subheading}>{monthName} {current.year}</Text>
           </View>
           <Pressable
             style={styles.bellBtn}
