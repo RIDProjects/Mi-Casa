@@ -72,6 +72,15 @@ describe('toMonthlySummary — real month block', () => {
     }
   });
 
+
+  it('computes savingsRate from the real month block when available (S10)', () => {
+    const result = toMonthlySummary({
+      budget: { totalIncome: 1000, totalExpenses: 600, available: 400 },
+      month: { income: 1000, spent: 250, remaining: 750 },
+    });
+    expect(result.savingsRate).toBe(75);
+  });
+
   it('leaves month fields undefined when the backend block is absent (fallback)', () => {
     const result = toMonthlySummary({
       budget: { totalIncome: 1000, totalExpenses: 600, available: 400 },

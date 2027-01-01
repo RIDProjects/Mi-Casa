@@ -244,7 +244,45 @@ describe('DashboardScreen', () => {
     renderDashboard();
     expect(await screen.findByText('+US$ 1,000.00')).toBeTruthy();
     expect(screen.queryByText('+US$ 400.00')).toBeNull();
-    expect(screen.getByText('US$ 600.00')).toBeTruthy();
+    expect(screen.queryByText('US$ 600.00')).toBeNull();
+    expect(screen.getAllByText('US$ 1,000.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('US$ 0.00')).toBeTruthy();
+  });
+
+  it('shows real month income and spent on the Ingresos/Gastos cards instead of the plan (S10)', async () => {
+    mockApi({
+      summary: nested(1000, 600, 400, {
+        month: { income: 1000, spent: 250, remaining: 750 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('Ingresos')).toBeTruthy();
+    expect(screen.getByText('Gastos')).toBeTruthy();
+    expect(screen.getByText('US$ 250.00')).toBeTruthy();
+    expect(screen.queryByText('US$ 600.00')).toBeNull();
+    expect(screen.getByText('Tasa de ahorro 75.0%')).toBeTruthy();
+  });
+
+  it('uses real month values in Ingresos vs Gastos and the advisory (S10)', async () => {
+    mockApi({
+      summary: nested(1000, 200, 800, {
+        month: { income: 1000, spent: 1250, remaining: -250 },
+      }),
+    });
+    renderDashboard();
+    expect(await screen.findByText('Ingresos vs Gastos')).toBeTruthy();
+    expect(screen.getByText('100% usado')).toBeTruthy();
+    expect(screen.getByText('Ingresos: US$ 1,000.00')).toBeTruthy();
+    expect(screen.getByText('Gastos: US$ 1,250.00')).toBeTruthy();
+    expect(screen.getByText('Estás gastando más de lo que ingresas este mes.')).toBeTruthy();
+  });
+
+  it('labels fallback plan values as plan when the backend has no real month block (S10)', async () => {
+    mockApi({ summary: nested(1000, 600, 400) });
+    renderDashboard();
+    expect(await screen.findByText('Ingresos (plan)')).toBeTruthy();
+    expect(screen.getByText('Gastos (plan)')).toBeTruthy();
+    expect(screen.getByText('Ingresos vs Gastos (plan)')).toBeTruthy();
   });
 
   it('lowers the hero amount as real spending grows', async () => {

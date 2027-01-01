@@ -25,14 +25,19 @@ import { MONTHS } from '../lib/format';
 import { hourLocal } from '../lib/dates';
 import { useVisibleMonth } from '../hooks/useVisibleMonth';
 import { CHART_TOOLTIP, CHART_TOOLTIP_LABEL, CHART_TOOLTIP_ITEM } from '../lib/chart';
+import { computeRealMonthAdvisory, AdvisoryStatus } from '../lib/dashboardAdvisory';
 
 const safeNum = (n: unknown): number => { const v = Number(n); return Number.isFinite(v) ? v : 0; };
 
-type AdvisoryStatus = 'ok' | 'warning' | 'danger';
 const ADVISORY: Record<AdvisoryStatus, { label: string; sub: string; bg: string; text: string; dot: string }> = {
-  ok:      { label: 'En camino con tus metas',   sub: 'Tus gastos están dentro del presupuesto.',        bg: 'bg-success/10 border border-success/25 ',     text: 'text-ok-ink ', dot: 'bg-success' },
-  warning: { label: 'Cuidado con los gastos',    sub: 'Estás cerca del límite del presupuesto mensual.', bg: 'bg-warning/10 border border-warning/25 ',           text: 'text-warn-ink ',   dot: 'bg-warning' },
-  danger:  { label: 'Gastos superan ingresos',   sub: 'Revisa tu presupuesto — estás en déficit.',       bg: 'bg-danger/10 border border-danger/25 ',                   text: 'text-danger-ink ',       dot: 'bg-danger' },
+  ok:      { label: 'En camino con tus metas',   sub: 'Tus gastos reales de este mes están dentro de tus ingresos.',   bg: 'bg-success/10 border border-success/25 ',     text: 'text-ok-ink ', dot: 'bg-success' },
+  warning: { label: 'Cuidado con los gastos',    sub: 'Ya gastaste más del 80% de los ingresos reales de este mes.',   bg: 'bg-warning/10 border border-warning/25 ',           text: 'text-warn-ink ',   dot: 'bg-warning' },
+  danger:  { label: 'Gastos superan ingresos',   sub: 'Tus gastos reales de este mes superan tus ingresos.',           bg: 'bg-danger/10 border border-danger/25 ',                   text: 'text-danger-ink ',       dot: 'bg-danger' },
+};
+const ADVISORY_PLAN: Record<AdvisoryStatus, { label: string; sub: string; bg: string; text: string; dot: string }> = {
+  ok:      { label: 'En camino con tus metas',   sub: 'Según tu presupuesto, tus gastos están dentro del plan.',        bg: 'bg-success/10 border border-success/25 ',     text: 'text-ok-ink ', dot: 'bg-success' },
+  warning: { label: 'Cuidado con los gastos',    sub: 'Según tu presupuesto, estás cerca del límite mensual planificado.', bg: 'bg-warning/10 border border-warning/25 ',           text: 'text-warn-ink ',   dot: 'bg-warning' },
+  danger:  { label: 'Gastos superan ingresos',   sub: 'Según tu presupuesto, los gastos del plan superan los ingresos.', bg: 'bg-danger/10 border border-danger/25 ',                   text: 'text-danger-ink ',       dot: 'bg-danger' },
 };
 
 function thermometerLabel(pct: number) { return pct > 100 ? '¡Superado!' : pct > 80 ? 'Cerca del límite' : 'Todo bajo control'; }
@@ -80,8 +85,11 @@ export default function Dashboard() {
   const balance      = debtsSummary?.balance ?? 0;
   const txPct        = txSummary && txSummary.expectedExpenses > 0 ? (txSummary.totalExpenses / txSummary.expectedExpenses) * 100 : 0;
 
-  const advisoryStatus: AdvisoryStatus = budgetSummary?.advisory
+  const planAdvisoryStatus: AdvisoryStatus = budgetSummary?.advisory
     ?? (budgetSummary ? (budgetSummary.available < 0 ? 'danger' : budgetSummary.totalMonthlyExpenses / budgetSummary.totalMonthlyIncome > 0.8 ? 'warning' : 'ok') : 'ok');
+  const realMonthAdvisoryStatus = computeRealMonthAdvisory((globalSummary as any)?.month);
+  const advisoryStatus: AdvisoryStatus = realMonthAdvisoryStatus ?? planAdvisoryStatus;
+  const advisoryContent = realMonthAdvisoryStatus ? ADVISORY[advisoryStatus] : ADVISORY_PLAN[advisoryStatus];
 
   const investList  = Array.isArray(allInvestments) ? (allInvestments as any[]) : [];
   const debtList    = Array.isArray(allDebts) ? (allDebts as any[]) : [];
@@ -197,11 +205,11 @@ export default function Dashboard() {
           </div>
 
           {/* Advisory */}
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-xl ${ADVISORY[advisoryStatus].bg}`}>
-            <div className={`w-2 h-2 rounded-full shrink-0 ${ADVISORY[advisoryStatus].dot}`} />
+          <div className={`flex items-center gap-3 px-4 py-3 rounded-xl ${advisoryContent.bg}`}>
+            <div className={`w-2 h-2 rounded-full shrink-0 ${advisoryContent.dot}`} />
             <div>
-              <p className={`font-semibold text-sm ${ADVISORY[advisoryStatus].text}`}>{ADVISORY[advisoryStatus].label}</p>
-              <p className={`text-xs opacity-75 mt-0.5 ${ADVISORY[advisoryStatus].text}`}>{ADVISORY[advisoryStatus].sub}</p>
+              <p className={`font-semibold text-sm ${advisoryContent.text}`}>{advisoryContent.label}</p>
+              <p className={`text-xs opacity-75 mt-0.5 ${advisoryContent.text}`}>{advisoryContent.sub}</p>
             </div>
           </div>
         </div>
@@ -283,7 +291,7 @@ export default function Dashboard() {
         {budgetSummary && budgetSummary.antExpensesTotal > 0 && (
           <div className="bg-warning/10 border border-warning/25 rounded-2xl p-5">
             <h2 className="text-sm font-semibold text-warn-ink mb-4 flex items-center gap-2">
-              <Bug className="w-4 h-4" /> Gastos Hormiga del Mes
+              <Bug className="w-4 h-4" /> Gastos Hormiga del presupuesto
             </h2>
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-surface-gray rounded-xl p-3 text-center">
