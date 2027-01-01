@@ -139,6 +139,8 @@ interface CreateDebtDto {
   isPaid?: boolean;
   interestRate?: number;
   minimumPayment?: number;
+  monthlyPayment?: number | null;
+  paymentDay?: number | null;
 }
 
 interface UpdateDebtDto {
@@ -150,6 +152,8 @@ interface UpdateDebtDto {
   paidAt?: Date;
   interestRate?: number;
   minimumPayment?: number;
+  monthlyPayment?: number | null;
+  paymentDay?: number | null;
 }
 
 @Injectable()
@@ -227,6 +231,31 @@ export class DebtsService {
       sameAbono(prior);
       return { debt, payment: prior };
     });
+  }
+
+  /**
+   * Registers the fixed monthly abono of the S13 reminder: an abono for the reminder amount, never
+   * more than what is still owed, idempotent by the confirmation id (`dto.id`), so confirming twice
+   * (or two concurrent confirms) can only ever lower the balance once.
+   */
+  async registerFixedPayment(debtId: string, houseId: string, dto: { id?: string; amount: number; note?: string }) {
+    const requested = Math.round(Number(dto.amount) * 100) / 100;
+    if (!Number.isFinite(requested) || requested <= 0) throw new BadRequestException('El abono debe ser mayor a cero');
+    if (dto.id && this.paymentRepo) {
+      const prior = await this.paymentRepo.findOne({ where: { id: dto.id }, relations: { debt: { house: true } } });
+      if (prior) {
+        if (prior.debt?.id !== debtId || prior.debt?.house?.id !== houseId) {
+          throw new ConflictException('Ese identificador ya está en uso');
+        }
+        return { debt: await this.findOne(debtId, houseId), payment: prior };
+      }
+    }
+    const debt = await this.debtRepo.findOne({ where: { id: debtId, house: { id: houseId } } });
+    if (!debt) throw new NotFoundException('Deuda no encontrada');
+    if (debt.isPaid) throw new BadRequestException('La deuda ya está pagada');
+    const amount = Math.round(Math.min(requested, Number(debt.amount)) * 100) / 100;
+    if (amount <= 0) throw new BadRequestException('La deuda no tiene saldo pendiente');
+    return this.addPayment(debtId, houseId, { id: dto.id, amount, note: dto.note });
   }
 
   /** Undoes an abono: gives the amount back and reopens a debt that this abono had paid off. */

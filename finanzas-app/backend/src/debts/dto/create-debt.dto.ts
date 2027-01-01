@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, IsOptional, IsEnum, IsBoolean, IsUUID, Min } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsOptional, IsEnum, IsBoolean, IsUUID, IsInt, Min, Max } from 'class-validator';
 import { Type } from 'class-transformer';
 import { DebtType, DebtPriority } from '../../database/entities/debt.entity';
 
@@ -27,4 +27,10 @@ export class CreateDebtDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) interestRate?: number;
 
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) minimumPayment?: number;
+
+  /** Optional fixed monthly abono ("deuda con abono fijo", S13); null clears it. */
+  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) @Max(9999999999.99) monthlyPayment?: number | null;
+
+  /** Optional due day (1-31) of the fixed monthly abono; null clears it. */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(31) paymentDay?: number | null;
 }

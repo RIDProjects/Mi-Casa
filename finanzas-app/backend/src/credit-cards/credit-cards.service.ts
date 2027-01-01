@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
@@ -120,5 +120,25 @@ export class CreditCardsService {
     if (!card) throw new NotFoundException('Tarjeta no encontrada');
     await this.repo.remove(card);
     return { message: 'Tarjeta eliminada' };
+  }
+
+  /**
+   * Registers the card's monthly minimum payment (S13 reminder confirmation): lowers the balance by the
+   * amount, never below zero. "Once per month" is guaranteed by the caller (the installment confirmation
+   * row is unique per obligation and month).
+   */
+  async registerPayment(id: string, houseId: string, amount: number) {
+    const requested = Math.round(Number(amount) * 100) / 100;
+    if (!Number.isFinite(requested) || requested <= 0) {
+      throw new BadRequestException('El pago debe ser mayor a cero');
+    }
+    const card = await this.repo.findOne({ where: { id, house: { id: houseId } } });
+    if (!card) throw new NotFoundException('Tarjeta no encontrada');
+    const balance = Number(card.currentBalance);
+    const payment = Math.round(Math.min(requested, balance) * 100) / 100;
+    if (payment <= 0) throw new BadRequestException('La tarjeta no tiene saldo pendiente');
+    card.currentBalance = Math.round((balance - payment) * 100) / 100;
+    const saved = await this.repo.save(card);
+    return { card: this.toFrontend(saved), amount: payment };
   }
 }
