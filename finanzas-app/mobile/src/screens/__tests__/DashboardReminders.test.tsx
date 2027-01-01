@@ -12,6 +12,12 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: any) => children,
 }));
 jest.mock('expo-status-bar', () => ({ StatusBar: () => null }));
+// Decorative entrance animation (Reveal) ticks with real timers in Jest and never
+// stops on unmount, which keeps act() warnings and open handles alive after the test.
+jest.mock('../../components/ui/Reveal', () => {
+  const React = require('react');
+  return { __esModule: true, default: ({ children }: any) => React.createElement(React.Fragment, null, children) };
+});
 const mockNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ navigate: mockNavigate }) }));
 jest.mock('../../context/AuthContext', () => ({
@@ -71,7 +77,7 @@ const ui = () => (
   </QueryClientProvider>
 );
 const renderDashboard = () => {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   return render(ui());
 };
 const getCalls = (url: string) => mockGet.mock.calls.filter(([u]) => u === url).length;
@@ -145,7 +151,9 @@ describe('DashboardScreen — installment payment reminders (S13)', () => {
 
     resolvePost({ data: reminder({ status: 'confirmed' }) });
 
-    await waitFor(() => expect(screen.queryByText('Cuota del auto')).toBeNull(), { timeout: 5000 });
+    // Compare booleans: a failing `toBeNull()` pretty-prints the ReactTestInstance
+    // tree (fibers, circular refs), which made each retry take seconds in CI.
+    await waitFor(() => expect(screen.queryByText('Cuota del auto') === null).toBe(true));
     expect(getCalls('/summary')).toBeGreaterThan(summaryBefore);
     expect(getCalls('/cuotas')).toBeGreaterThan(cuotasBefore);
     expect(getCalls('/installment-reminders/pending')).toBeGreaterThan(pendingBefore);
@@ -168,7 +176,7 @@ describe('DashboardScreen — installment payment reminders (S13)', () => {
     await waitFor(() =>
       expect(mockPost).toHaveBeenCalledWith('/installment-reminders/r1/dismiss'),
     );
-    await waitFor(() => expect(screen.queryByText('Cuota del auto')).toBeNull(), { timeout: 5000 });
+    await waitFor(() => expect(screen.queryByText('Cuota del auto') === null).toBe(true));
     expect(mockPost).not.toHaveBeenCalledWith(expect.stringContaining('/confirm'));
     expect(getCalls('/summary')).toBe(summaryBefore);
   });
