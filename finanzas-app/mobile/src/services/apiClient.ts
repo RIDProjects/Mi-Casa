@@ -2,7 +2,10 @@ import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_BASE_URL } from '../config/api';
 import { getConnectivity, isNetworkError, markOffline, markOnline } from '../offline/connectivity';
+import { canServeCachedResponse } from '../offline/cacheFreshness';
 import { clearReadCache, loadRead, saveRead } from '../offline/readCache';
+import type { CachedRead } from '../offline/readCache';
+import { clearServedCache, recordServedFromCache } from '../offline/servedCache';
 
 // Callback registrado por AuthContext para manejar sesión expirada
 // sin crear una dependencia circular.
@@ -20,8 +23,14 @@ function isCacheable(config: InternalAxiosRequestConfig): boolean {
   return (config.method ?? 'get').toLowerCase() === 'get' && !(config.url ?? '').startsWith('/auth');
 }
 
-function servedFromCache(config: InternalAxiosRequestConfig, data: unknown) {
-  return { data, status: 200, statusText: 'OK (saved)', headers: { [FROM_CACHE_HEADER]: '1' }, config, request: {} };
+/** A cached answer is only served when its saved copy is safe for today (S12); its saved time feeds the banner. */
+function usableCachedRead(config: InternalAxiosRequestConfig, hit: CachedRead): boolean {
+  return canServeCachedResponse(config.url, hit.at);
+}
+
+function servedFromCache(config: InternalAxiosRequestConfig, hit: CachedRead) {
+  recordServedFromCache(hit.at);
+  return { data: hit.data, status: 200, statusText: 'OK (saved)', headers: { [FROM_CACHE_HEADER]: '1' }, config, request: {} };
 }
 
 const apiClient: AxiosInstance = axios.create({
@@ -40,7 +49,7 @@ apiClient.interceptors.request.use(
     // Known offline: answer reads from what was saved, and fail fast when nothing was.
     if (isCacheable(config) && !getConnectivity().online) {
       const hit = await loadRead(apiClient.getUri(config));
-      if (hit) config.adapter = async (cfg) => servedFromCache(cfg, hit.data);
+      if (hit && usableCachedRead(config, hit)) config.adapter = async (cfg) => servedFromCache(cfg, hit);
       else config.timeout = Math.min(config.timeout ?? OFFLINE_TIMEOUT_MS, OFFLINE_TIMEOUT_MS);
     }
     return config;
@@ -54,7 +63,11 @@ apiClient.interceptors.response.use(
   (response) => {
     if (!response.headers?.[FROM_CACHE_HEADER]) {
       markOnline();
-      if (isCacheable(response.config)) void saveRead(apiClient.getUri(response.config), response.data);
+      if (isCacheable(response.config)) {
+        // Fresh server data replaced any saved copy on screen: the saved-on notice is no longer needed.
+        clearServedCache();
+        void saveRead(apiClient.getUri(response.config), response.data);
+      }
     }
     return response;
   },
@@ -64,7 +77,7 @@ apiClient.interceptors.response.use(
       // A read that cannot reach the server falls back to the last saved answer, so screens keep working.
       if (error.config && isCacheable(error.config)) {
         const hit = await loadRead(apiClient.getUri(error.config));
-        if (hit) return servedFromCache(error.config, hit.data);
+        if (hit && usableCachedRead(error.config, hit)) return servedFromCache(error.config, hit);
       }
     }
     if (error.response?.status === 401) {
@@ -72,6 +85,7 @@ apiClient.interceptors.response.use(
       if (token) {
         await AsyncStorage.multiRemove(['token', 'user']);
         await clearReadCache();
+        clearServedCache();
         _onUnauthorized?.();
       }
     }

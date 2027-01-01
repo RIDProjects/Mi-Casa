@@ -99,4 +99,36 @@ describe('DebtsService abonos', () => {
     expect(await service.findAll(HOUSE)).toEqual([]);
     expect(paymentRepo.find).not.toHaveBeenCalled();
   });
+
+  describe('sumPaidForMonth', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('sums only the abonos created in the requested app-timezone month', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-11-15T15:00:00Z'));
+      const { service, paymentRepo } = build({
+        payments: [
+          // 2026-12-01T02:00Z is still Nov 30 21:00 in Havana (America/Havana).
+          { amount: '120.50', createdAt: new Date('2026-12-01T02:00:00Z') },
+          { amount: 79.5, createdAt: new Date('2026-11-02T15:00:00Z') },
+          { amount: 400, createdAt: new Date('2026-11-01T02:00:00Z') }, // Oct 31 21:00 Havana
+          { amount: 50, createdAt: new Date('2026-10-15T15:00:00Z') },
+        ],
+      });
+
+      const nov = await service.sumPaidForMonth(HOUSE, '2026-11');
+      expect(nov).toBe(200);
+      expect(paymentRepo.find).toHaveBeenCalledWith({
+        where: { debt: { house: { id: HOUSE } } },
+        relations: ['debt', 'debt.house'],
+      });
+    });
+
+    it('returns 0 without a payment repository or house', async () => {
+      const debtRepo: any = { find: jest.fn() };
+      const service = new DebtsService(debtRepo);
+      expect(await service.sumPaidForMonth(HOUSE, '2026-11')).toBe(0);
+      const { service: withRepo } = build({ payments: [{ amount: 10, createdAt: new Date() }] });
+      expect(await withRepo.sumPaidForMonth('', '2026-11')).toBe(0);
+    });
+  });
 });

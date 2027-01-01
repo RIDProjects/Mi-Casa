@@ -179,6 +179,124 @@ describe('BudgetService multi-currency', () => {
     });
   });
 
+  describe('FI goal and derived plan conversion', () => {
+    const budget = {
+      id: 'b1',
+      fiMultiplier: 100,
+      savingsTargetPercent: 10,
+      incomeSources: [
+        { amount: 1000, currencyCode: 'USD' },
+        { amount: 50000, currencyCode: null },
+      ],
+    };
+    const RATES = { CUP: 1, USD: 450, EUR: null };
+
+    const buildFi = (opts: {
+      budget?: any;
+      rates?: Record<string, number | null>;
+      incomeRepo?: any;
+      existingGoals?: Record<string, any>;
+    } = {}) => {
+      const b = opts.budget ?? budget;
+      const budgetRepo: any = { findOne: jest.fn().mockResolvedValue(b) };
+      const goals = opts.existingGoals ?? {};
+      const savingsGoalRepo: any = {
+        findOne: jest.fn(async (query: any) => goals[query?.where?.name] ?? null),
+        create: jest.fn((x: any) => x),
+        save: jest.fn(async (x: any) => ({ id: x.id ?? `g-${x.name}`, ...x })),
+      };
+      const incomeRepo: any = opts.incomeRepo ?? {};
+      const houseCurrencies: any = {
+        getRates: jest.fn().mockResolvedValue(opts.rates ?? RATES),
+        findByHouse: jest.fn().mockResolvedValue([
+          { currencyCode: 'CUP', isLocal: true },
+          { currencyCode: 'USD', isLocal: false },
+        ]),
+      };
+      const service = new BudgetService(
+        budgetRepo, noop, noop, incomeRepo, savingsGoalRepo, noop, noop, noop,
+        undefined, undefined, houseCurrencies,
+      );
+      return { service, budgetRepo, savingsGoalRepo, incomeRepo, houseCurrencies };
+    };
+
+    it('syncFiGoalForBudget converts each income source to local like the summary', async () => {
+      const { service, savingsGoalRepo } = buildFi();
+
+      await service.syncFiGoalForBudget('b1', HOUSE);
+
+      // 1000 USD × 450 + 50000 CUP = 500000 CUP/month; × 100 multiplier
+      expect(savingsGoalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Independencia Financiera', goalAmount: 50000000 }),
+      );
+    });
+
+    it('syncFiGoalForBudget leaves out income sources without a rate, like summary.missingRates', async () => {
+      const withMissing = {
+        ...budget,
+        incomeSources: [
+          { amount: 1000, currencyCode: 'USD' },
+          { amount: 999, currencyCode: 'EUR' },
+        ],
+      };
+      const { service, savingsGoalRepo } = buildFi({ budget: withMissing });
+
+      await service.syncFiGoalForBudget('b1', HOUSE);
+
+      expect(savingsGoalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Independencia Financiera', goalAmount: 45000000 }),
+      );
+    });
+
+    it('ensureDerivedPlan (first income) creates FI and savings goals in local currency', async () => {
+      const incomeRepo: any = {
+        count: jest.fn().mockResolvedValue(0),
+        create: jest.fn((x: any) => x),
+        save: jest.fn(async (x: any) => x),
+      };
+      const { service, savingsGoalRepo } = buildFi({ incomeRepo });
+
+      await service.addIncome('b1', HOUSE, { name: 'Sueldo', amount: 1000, currencyCode: 'USD' });
+
+      expect(savingsGoalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Independencia Financiera', goalAmount: 50000000 }),
+      );
+      // Annual savings: 500000 × 10% × 12 = 600000
+      expect(savingsGoalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Meta de ahorro', goalAmount: 600000 }),
+      );
+    });
+
+    it('refreshFiGoalIfExists (income update) updates FI and savings goals in local currency', async () => {
+      const existingGoals = {
+        'Independencia Financiera': { id: 'g-fi', name: 'Independencia Financiera', goalAmount: 0 },
+        'Meta de ahorro': { id: 'g-sav', name: 'Meta de ahorro', goalAmount: 0 },
+      };
+      const income = { id: 'i1', name: 'Sueldo', amount: 1000, currencyCode: 'USD', budget: { id: 'b1' } };
+      const qb: any = {
+        innerJoin: jest.fn().mockReturnThis(),
+        innerJoinAndSelect: jest.fn().mockReturnThis(),
+        leftJoinAndSelect: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        getOne: jest.fn().mockResolvedValue(income),
+      };
+      const incomeRepo: any = {
+        createQueryBuilder: jest.fn(() => qb),
+        save: jest.fn(async (x: any) => x),
+      };
+      const { service, savingsGoalRepo } = buildFi({ incomeRepo, existingGoals });
+
+      await service.updateIncome('i1', HOUSE, { name: 'Sueldo 2' });
+
+      expect(savingsGoalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Independencia Financiera', goalAmount: 50000000 }),
+      );
+      expect(savingsGoalRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'Meta de ahorro', goalAmount: 600000 }),
+      );
+    });
+  });
+
   describe('write validation', () => {
     const buildWrite = () => {
       const budgetRepo: any = { findOne: jest.fn().mockResolvedValue({ id: 'b1' }) };

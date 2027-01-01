@@ -5,7 +5,7 @@ import { HouseholdExpense, HouseholdCategory } from '../database/entities/househ
 import { PurchaseList } from '../database/entities/purchase-list.entity';
 import { PurchaseItem } from '../database/entities/purchase-item.entity';
 import { HouseCurrenciesService } from '../house-currencies/house-currencies.service';
-import { todayInAppTimezone } from '../common/dates';
+import { normalizeDateToAppTimezone, todayInAppTimezone } from '../common/dates';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { BudgetService } from '../budget/budget.service';
 
@@ -98,30 +98,34 @@ export class HouseholdExpensesService {
     // A retried send of the same client id returns the outing already stored instead of duplicating it.
     const existing = await reuseByClientId(dto.id, houseId, (id) => this.loadOwned(id));
     if (existing) return { ...this.toFrontend(existing), budgetWarning: await this.outingsWarning(existing, houseId) };
-    const { monto, moneda } = this.normalizeAmount(dto);
+    const normalized = this.withNormalizedDate(dto);
+    const { monto, moneda } = this.normalizeAmount(normalized);
+    const fecha = normalized.fecha;
     const { rate } = await this.houseCurrenciesService.resolveRateToLocal(
       houseId,
       moneda,
-      dto.fecha,
+      fecha,
     );
 
     const expense = this.repo.create({
-      ...(dto.id ? { id: dto.id } : {}),
-      date:          dto.fecha,
-      description:   dto.descripcion,
-      category:      dto.categoria ?? HouseholdCategory.SALIDAS,
+      ...(normalized.id ? { id: normalized.id } : {}),
+      date:          fecha,
+      description:   normalized.descripcion,
+      category:      normalized.categoria ?? HouseholdCategory.SALIDAS,
       amount:        monto,
       currencyCode:  moneda,
       exchangeRate:  rate,
       amountLocal:   Math.round(monto * rate * 100) / 100,
-      place:         dto.lugar,
-      notes:         dto.notas,
-      month:         dto.mes,
+      place:         normalized.lugar,
+      notes:         normalized.notas,
+      // S4: the stored month always derives from the record's own date; the
+      // client-sent `mes` is accepted but never trusted.
+      month:         this.monthOf(fecha),
       house:         { id: houseId } as any,
     });
     const saved = await saveOrReuse(
       () => this.repo.save(expense),
-      async () => (dto.id ? (await this.loadOwned(dto.id))?.row ?? null : null),
+      async () => (normalized.id ? (await this.loadOwned(normalized.id))?.row ?? null : null),
     );
     return { ...this.toFrontend(saved), budgetWarning: await this.outingsWarning(saved, houseId) };
   }
@@ -130,14 +134,17 @@ export class HouseholdExpensesService {
     const expense = await this.repo.findOne({ where: { id, house: { id: houseId } } });
     if (!expense) throw new NotFoundException('Gasto no encontrado');
 
-    const { monto, moneda } = this.normalizeAmount(dto, expense);
-    const newDate = dto.fecha ?? expense.date;
+    const normalized = this.withNormalizedDate(dto);
+    const { monto, moneda } = this.normalizeAmount(normalized, expense);
+    const newDate = normalized.fecha ?? expense.date;
 
+    // S8: only reconvert when amount, currency or date actually changed; an
+    // edit that resends the same values (e.g. only changing notes) keeps the
+    // stored snapshot frozen at its original rate.
     const recomputeNeeded =
-      dto.monto !== undefined ||
-      dto.montoCUP !== undefined ||
-      dto.moneda !== undefined ||
-      dto.fecha !== undefined;
+      Number(monto) !== Number(expense.amount) ||
+      moneda !== expense.currencyCode ||
+      newDate !== String(expense.date);
 
     if (recomputeNeeded) {
       const { rate } = await this.houseCurrenciesService.resolveRateToLocal(
@@ -153,11 +160,13 @@ export class HouseholdExpensesService {
 
     Object.assign(expense, {
       date:        newDate,
-      description: dto.descripcion  ?? expense.description,
-      category:    dto.categoria    ?? expense.category,
-      place:       dto.lugar        ?? expense.place,
-      notes:       dto.notas        ?? expense.notes,
-      month:       dto.mes          ?? expense.month,
+      description: normalized.descripcion  ?? expense.description,
+      category:    normalized.categoria    ?? expense.category,
+      place:       normalized.lugar        ?? expense.place,
+      notes:       normalized.notas        ?? expense.notes,
+      // S4: month always follows the stored date, so changing `fecha` moves the
+      // record to the right month and a client-sent `mes` can never desync it.
+      month:       this.monthOf(newDate),
     });
     const saved = await this.repo.save(expense);
     return { ...this.toFrontend(saved), budgetWarning: await this.outingsWarning(saved, houseId) };
@@ -204,6 +213,18 @@ export class HouseholdExpensesService {
   }
 
   /**
+   * Total local-currency spend registered in this module for a month:
+   * manual Salidas (amountLocal snapshots) plus market purchases (Compras,
+   * converted item by item with the house rates, exactly as getMonthData).
+   * Used by SummaryService's real remaining-money block.
+   */
+  async sumLocalSpendingForMonth(houseId: string, month: string): Promise<number> {
+    if (!houseId) return 0;
+    const data = await this.getMonthData(houseId, month);
+    return round2((Number(data.totalCompras) || 0) + (Number(data.totalSalidas) || 0));
+  }
+
+  /**
    * Normalizes the entered amount/currency from the request DTO, honoring
    * the deprecated `montoCUP` shim (legacy mobile builds): when `montoCUP`
    * is sent instead of `monto`, it is treated as an amount in CUP.
@@ -234,6 +255,17 @@ export class HouseholdExpensesService {
     };
   }
 
+  // S4: stored dates are always the Havana calendar date (YYYY-MM-DD).
+  private withNormalizedDate(dto: any): any {
+    if (typeof dto?.fecha !== 'string' || dto.fecha === '') return dto;
+    return { ...dto, fecha: normalizeDateToAppTimezone(dto.fecha) };
+  }
+
+  /** YYYY-MM of a stored YYYY-MM-DD date. */
+  private monthOf(fecha: string): string {
+    return String(fecha ?? '').slice(0, 7);
+  }
+
   private toFrontend(e: HouseholdExpense) {
     return {
       id:          e.id,
@@ -256,10 +288,16 @@ export class HouseholdExpensesService {
   }
 
   /**
-   * Groups market purchase items by place, converting each item to the house
-   * local currency with `rates` (code → rate to local, null when unknown).
-   * Items whose currency has no rate are excluded from the total and counted
-   * in `unconvertedItems`. `totalCUP` is kept as a legacy alias of `totalLocal`.
+   * Groups market purchase items by place in the house local currency. Uses
+   * each item's stored `amountLocal` snapshot (S7) so past months never
+   * change when rates update; only rows without a snapshot (legacy/
+   * pre-backfill or written with no rate) fall back to read-time conversion
+   * with `rates` (code → rate to local, null when unknown). Items whose
+   * currency has no rate are excluded from the total and counted in
+   * `unconvertedItems`. NULL-snapshot rows stay in the total through the
+   * fallback and are not labeled "estimado": the API has no estimated-flag
+   * pattern, so no UI change is made (documented S8/T8 decision).
+   * `totalCUP` is kept as a legacy alias of `totalLocal`.
    */
   private calcComprasPorLugar(
     items: PurchaseItem[],
@@ -270,6 +308,10 @@ export class HouseholdExpensesService {
     items.forEach(item => {
       const lugar = item.lugar?.trim() || 'Sin especificar';
       const entry = (map[lugar] ??= { total: 0, unconverted: 0 });
+      if (item.amountLocal != null) {
+        entry.total += Number(item.amountLocal);
+        return;
+      }
       const code = item.currency || localCode;
       const rate = code && code === localCode ? 1 : code ? rates[code] : undefined;
       if (!rate || rate <= 0) {

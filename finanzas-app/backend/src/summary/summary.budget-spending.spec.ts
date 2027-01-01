@@ -26,7 +26,7 @@ describe('SummaryService.getBudgetSpending', () => {
     } as any;
     const service = new SummaryService(
       budgetService, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any,
-      transactionsService, {} as any, {} as any, householdExpensesService,
+      transactionsService, {} as any, {} as any, householdExpensesService, {} as any,
     );
     return { service, transactionsService, householdExpensesService };
   }

@@ -44,20 +44,33 @@ const list = (items: any[]) => ({
   id: 'l1', name: monthName, description: null, budget: 0, localCurrencyCode: 'USD', items, createdAt: '', updatedAt: '',
 });
 
+const mockCurrent = {
+  todayISO: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`,
+  month: monthName,
+  year: now.getFullYear(),
+  monthNumber: now.getMonth() + 1,
+  day: now.getDate(),
+};
+const initialCurrent = { ...mockCurrent };
+jest.mock('../../hooks/useCurrentDate', () => ({ useCurrentDate: () => mockCurrent }));
+
+let shopClient: QueryClient;
+const shopUi = () => (
+  <QueryClientProvider client={shopClient}>
+    <ThemeProvider>
+      <ShoppingListScreen />
+    </ThemeProvider>
+  </QueryClientProvider>
+);
 const renderShopping = () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>
-        <ShoppingListScreen />
-      </ThemeProvider>
-    </QueryClientProvider>,
-  );
+  shopClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(shopUi());
 };
 
 describe('ShoppingListScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    Object.assign(mockCurrent, initialCurrent);
     mockGetMonth.mockResolvedValue({ monedaLocal: 'USD' });
   });
 
@@ -231,5 +244,22 @@ describe('ShoppingListScreen', () => {
       expect(await screen.findByText('Define «Presupuesto compra» en Presupuesto → Comida.')).toBeTruthy();
       expect(screen.queryByText('Restante')).toBeNull();
     });
+  });
+
+  it('follows the calendar month when it changes while the screen stays open (S5)', async () => {
+    const october = { ...list([item('i1', 'Arroz', 2, 3, 'Mercado')]), name: '2026-10' };
+    const november = { ...list([item('i2', 'Leche', 1, 2, 'Mercado')]), name: '2026-11' };
+    mockGetLists.mockResolvedValue([october, november] as any);
+    Object.assign(mockCurrent, { todayISO: '2026-10-31', month: '2026-10', year: 2026, monthNumber: 10, day: 31 });
+    const { rerender } = renderShopping();
+    expect(await screen.findByText('Arroz')).toBeTruthy();
+    expect(screen.queryByText('Leche')).toBeNull();
+
+    Object.assign(mockCurrent, { todayISO: '2026-11-01', month: '2026-11', year: 2026, monthNumber: 11, day: 1 });
+    rerender(shopUi());
+
+    expect(await screen.findByText('Leche')).toBeTruthy();
+    expect(screen.queryByText('Arroz')).toBeNull();
+    expect(mockGetMonth).toHaveBeenCalledWith('2026-11');
   });
 });

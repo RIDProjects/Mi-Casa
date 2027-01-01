@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
 import { Cuota } from '../database/entities/cuota.entity';
 import { CreateCuotaDto } from './dto/create-cuota.dto';
@@ -83,11 +83,39 @@ export class CuotasService {
     return { message: 'Cuota eliminada' };
   }
 
-  async payInstallment(id: string, houseId: string) {
-    const cuota = await this.repo.findOne({ where: { id, house: { id: houseId } } });
+  /**
+   * True while `month` (YYYY-MM) is still an unpaid installment of the cuota:
+   * starts at startDate's month and is already covered once paidInstallments has
+   * advanced past that month's index (e.g. the user advanced it manually).
+   */
+  async isDueForMonth(id: string, houseId: string, month: string, manager?: EntityManager): Promise<boolean> {
+    const cuota = manager
+      ? await manager.findOne(Cuota, { where: { id, house: { id: houseId } } })
+      : await this.repo.findOne({ where: { id, house: { id: houseId } } });
+    if (!cuota) return false;
+    const startMatch = /^(\d{4})-(\d{2})/.exec(String(cuota.startDate ?? '').slice(0, 10));
+    const monthMatch = /^(\d{4})-(\d{2})/.exec(String(month ?? '').slice(0, 7));
+    if (!startMatch || !monthMatch) return false;
+    const startIndex = Number(startMatch[1]) * 12 + (Number(startMatch[2]) - 1);
+    const monthIndex = Number(monthMatch[1]) * 12 + (Number(monthMatch[2]) - 1);
+    const installmentIndex = monthIndex - startIndex;
+    if (installmentIndex < 0) return false;
+    const paid = Number(cuota.paidInstallments ?? 0);
+    const total = Number(cuota.totalInstallments ?? 0);
+    if (paid >= total) return false;
+    return paid <= installmentIndex;
+  }
+
+  async payInstallment(id: string, houseId: string, manager?: EntityManager) {
+    const cuota = manager
+      ? await manager.findOne(Cuota, {
+          where: { id, house: { id: houseId } },
+          lock: { mode: 'pessimistic_write' },
+        })
+      : await this.repo.findOne({ where: { id, house: { id: houseId } } });
     if (!cuota) throw new NotFoundException('Cuota no encontrada');
     cuota.paidInstallments = Math.min(cuota.paidInstallments + 1, cuota.totalInstallments);
-    const saved = await this.repo.save(cuota);
+    const saved = manager ? await manager.save(Cuota, cuota) : await this.repo.save(cuota);
     return this.computeFields(saved);
   }
 

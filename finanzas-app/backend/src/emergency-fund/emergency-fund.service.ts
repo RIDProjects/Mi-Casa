@@ -5,6 +5,7 @@ import { EmergencyFund, ExpenseCategory } from '../database/entities/emergency-f
 import { BudgetService } from '../budget/budget.service';
 import { TransactionsService } from '../transactions/transactions.service';
 import { TransactionType } from '../database/entities/transaction.entity';
+import { clampDay, currentMonthInAppTimezone, shiftMonth } from '../common/dates';
 
 const DEFAULT_EMERGENCY_FUND_MONTHS = 6;
 
@@ -93,20 +94,31 @@ export class EmergencyFundService {
     const latestFund = funds[0] as any;
     const balance = latestFund?.currentBalance ?? 0;
 
-    // Last 3 months of transactions to compute average monthly expenses
-    const now = new Date();
-    const threeMonthsAgo = new Date(now);
-    threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
+    // Last 3 COMPLETED calendar months in the app timezone (America/Havana):
+    // the partial current month is EXCLUDED so a few days of spending cannot
+    // skew the average. The range is built with clamped month arithmetic
+    // (shiftMonth/clampDay) — never Date.setMonth (31 Mar minus 1 month = 3
+    // Mar) nor UTC toISOString. The average divides by the months of that
+    // range that actually have expense records (never more than 3), so a
+    // house with fewer months of history is not understated.
+    const lastCompletedMonth = shiftMonth(currentMonthInAppTimezone(), -1);
+    const firstMonth = shiftMonth(lastCompletedMonth, -2);
+    const [endYear, endMonth] = lastCompletedMonth.split('-').map(Number);
 
     const transactions = await this.transactionsService.findByRange(
       houseId,
-      threeMonthsAgo.toISOString().slice(0, 10),
-      now.toISOString().slice(0, 10),
+      `${firstMonth}-01`,
+      clampDay(endYear, endMonth, 31),
     );
 
     const expenseTxs = transactions.filter(t => t.type === TransactionType.EXPENSE);
     const totalExpenses = expenseTxs.reduce((s, t) => s + Number(t.amount), 0);
-    const monthlyExpenses = Math.round((totalExpenses / 3) * 100) / 100;
+    const monthsWithExpenses = new Set(
+      expenseTxs.map(t => String(t.date ?? '').slice(0, 7)).filter(Boolean),
+    ).size;
+    const monthlyExpenses = monthsWithExpenses > 0
+      ? Math.round((totalExpenses / monthsWithExpenses) * 100) / 100
+      : 0;
 
     const monthsCovered = monthlyExpenses > 0
       ? Math.round((balance / monthlyExpenses) * 10) / 10

@@ -22,6 +22,7 @@ import { LoansModule } from './loans/loans.module';
 import { NetWorthModule } from './net-worth/net-worth.module';
 import { HouseholdExpensesModule } from './household-expenses/household-expenses.module';
 import { RecurringTransactionsModule } from './recurring-transactions/recurring-transactions.module';
+import { InstallmentRemindersModule } from './installment-reminders/installment-reminders.module';
 import { SummaryModule } from './summary/summary.module';
 import { CuotasModule } from './cuotas/cuotas.module';
 import { InvestmentsModule } from './investments/investments.module';
@@ -74,6 +75,7 @@ if (process.env.NODE_ENV === 'production') {
     BudgetModule, TransactionsModule, SavingsGoalsModule,
     CreditCardsModule, LoansModule, NetWorthModule, HouseholdExpensesModule,
     RecurringTransactionsModule, SummaryModule, CuotasModule,
+    InstallmentRemindersModule,
     InvestmentsModule, PushModule, HouseCurrenciesModule,
     HealthModule,
   ],

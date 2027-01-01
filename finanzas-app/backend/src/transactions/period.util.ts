@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { currentMonthInAppTimezone } from '../common/dates';
 
 function parseIntParam(raw: string | undefined, name: string, min: number, max: number): number | undefined {
   if (raw === undefined || raw === null || raw === '') return undefined;
@@ -8,10 +9,14 @@ function parseIntParam(raw: string | undefined, name: string, min: number, max: 
   return value;
 }
 
-/** Validates the `year`/`month` query params; missing values fall back to the current month. */
+/**
+ * Validates the `year`/`month` query params; missing values fall back to the
+ * current month in the app timezone (America/Havana), never the server clock.
+ */
 export function parsePeriod(year?: string, month?: string, now: Date = new Date()): { year: number; month: number } {
+  const [appYear, appMonth] = currentMonthInAppTimezone(now).split('-').map(Number);
   return {
-    year: parseIntParam(year, 'year', 1970, 9999) ?? now.getFullYear(),
-    month: parseIntParam(month, 'month', 1, 12) ?? now.getMonth() + 1,
+    year: parseIntParam(year, 'year', 1970, 9999) ?? appYear,
+    month: parseIntParam(month, 'month', 1, 12) ?? appMonth,
   };
 }

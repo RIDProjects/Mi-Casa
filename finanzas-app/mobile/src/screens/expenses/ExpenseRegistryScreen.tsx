@@ -18,6 +18,8 @@ import { householdExpensesService } from '../../services/household-expenses.serv
 import { HouseholdExpense, HouseholdOutings, HouseholdResumenCategoria } from '../../types';
 import { formatMoney } from '../../utils/currency';
 import { useManualRefresh } from '../../hooks/useManualRefresh';
+import { useCurrentDate } from '../../hooks/useCurrentDate';
+import { addMonthsClamped } from '../../utils/dates';
 import { GastosStackParamList } from '../../navigation/types';
 import { useTheme, useThemedStyles } from '../../theme/ThemeContext';
 import { fonts, radius } from '../../theme/tokens';
@@ -290,9 +292,12 @@ export default function ExpenseRegistryScreen() {
   const styles = useThemedStyles(createStyles);
   const navigation = useNavigation<Nav>();
   const qc = useQueryClient();
-  const now = new Date();
-  const [year, setYear] = useState(now.getFullYear());
-  const [month, setMonth] = useState(now.getMonth() + 1); // 1-indexed
+  const current = useCurrentDate();
+  // null = follow the Havana calendar month; a month the user picked stays put
+  // when the calendar month rolls over (S5).
+  const [pickedMonth, setPickedMonth] = useState<{ year: number; month: number } | null>(null);
+  const year = pickedMonth?.year ?? current.year;
+  const month = pickedMonth?.month ?? current.monthNumber;
 
   const monthStr = `${year}-${String(month).padStart(2, '0')}`;
   const qKey = ['household-expenses', monthStr];
@@ -337,15 +342,13 @@ export default function ExpenseRegistryScreen() {
   });
 
   // Navegar entre meses
-  const prevMonth = () => {
-    if (month === 1) { setMonth(12); setYear((y) => y - 1); }
-    else setMonth((m) => m - 1);
+  const stepMonth = (delta: number) => {
+    const next = addMonthsClamped(year, month, 1, delta);
+    setPickedMonth({ year: next.year, month: next.month });
   };
-  const nextMonth = () => {
-    if (month === 12) { setMonth(1); setYear((y) => y + 1); }
-    else setMonth((m) => m + 1);
-  };
-  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
+  const prevMonth = () => stepMonth(-1);
+  const nextMonth = () => stepMonth(1);
+  const isCurrentMonth = year === current.year && month === current.monthNumber;
 
   // Compras de mercado (agregadas por lugar, vienen de Lista de la Compra — no editables acá)
   // + salidas (entradas manuales, editables/borrables) combinadas para la lista.

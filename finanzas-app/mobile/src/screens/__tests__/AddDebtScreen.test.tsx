@@ -184,6 +184,97 @@ describe('AddDebtScreen', () => {
     expect(svc.create).not.toHaveBeenCalled();
   });
 
+  it('shows the optional fixed monthly payment fields (and reminder hint) only for debts I owe', () => {
+    renderScreen();
+    expect(screen.queryByText('Abono mensual fijo')).toBeNull();
+    expect(screen.queryByText('Día de pago')).toBeNull();
+
+    fireEvent.press(screen.getByText('LES DEBO'));
+    expect(screen.getByText('Abono mensual fijo')).toBeTruthy();
+    expect(screen.getByText('Día de pago')).toBeTruthy();
+    expect(
+      screen.getByText('Con el abono y el día de pago llenos, te recordaremos cada mes para que confirmes el pago.'),
+    ).toBeTruthy();
+  });
+
+  it('sends monthlyPayment and paymentDay when both are filled', async () => {
+    svc.create.mockResolvedValue({} as any);
+    renderScreen();
+    fireEvent.press(screen.getByText('LES DEBO'));
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Juan, Papá, Empresa X...'), 'Ana');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '500');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: 150.00'), '125,5');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: 15'), '15');
+    fireEvent.press(screen.getByText('Registrar deuda'));
+
+    await waitFor(() =>
+      expect(svc.create).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'i_owe', monthlyPayment: 125.5, paymentDay: 15 }),
+      ),
+    );
+  });
+
+  it('sends only the filled optional reminder field and omits both when empty', async () => {
+    svc.create.mockResolvedValue({} as any);
+    const { unmount } = renderScreen();
+    fireEvent.press(screen.getByText('LES DEBO'));
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Juan, Papá, Empresa X...'), 'Ana');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '500');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: 15'), '5');
+    fireEvent.press(screen.getByText('Registrar deuda'));
+
+    await waitFor(() => expect(svc.create).toHaveBeenCalled());
+    const first = svc.create.mock.calls[0][0] as any;
+    expect(first.paymentDay).toBe(5);
+    expect(first).not.toHaveProperty('monthlyPayment');
+    unmount();
+
+    jest.clearAllMocks();
+    renderScreen();
+    fireEvent.press(screen.getByText('LES DEBO'));
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Juan, Papá, Empresa X...'), 'Ana');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '500');
+    fireEvent.press(screen.getByText('Registrar deuda'));
+
+    await waitFor(() => expect(svc.create).toHaveBeenCalled());
+    const second = svc.create.mock.calls[0][0] as any;
+    expect(second).not.toHaveProperty('monthlyPayment');
+    expect(second).not.toHaveProperty('paymentDay');
+  });
+
+  it('rejects a payment day outside 1-31 without sending the debt', async () => {
+    svc.create.mockResolvedValue({} as any);
+    renderScreen();
+    fireEvent.press(screen.getByText('LES DEBO'));
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: Juan, Papá, Empresa X...'), 'Ana');
+    fireEvent.changeText(screen.getByPlaceholderText('0.00'), '500');
+    fireEvent.changeText(screen.getByPlaceholderText('Ej: 15'), '32');
+    fireEvent.press(screen.getByText('Registrar deuda'));
+
+    expect(alert).toHaveBeenCalledWith('Día de pago inválido', 'Ingresa un día entre 1 y 31.');
+    expect(svc.create).not.toHaveBeenCalled();
+  });
+
+  it('pre-fills and sends the reminder fields when editing a debt with them', async () => {
+    mockParams = { debtId: 'd1' };
+    svc.update.mockResolvedValue({} as any);
+    renderScreen({
+      id: 'd1', personName: 'Juan', amount: 100, type: 'i_owe', note: '', isPaid: false,
+      priority: 'media', monthlyPayment: 50, paymentDay: 10,
+    });
+
+    expect(screen.getByDisplayValue('50')).toBeTruthy();
+    expect(screen.getByDisplayValue('10')).toBeTruthy();
+    fireEvent.press(screen.getByText('Guardar cambios'));
+
+    await waitFor(() =>
+      expect(svc.update).toHaveBeenCalledWith(
+        'd1',
+        expect.objectContaining({ priority: 'media', monthlyPayment: 50, paymentDay: 10 }),
+      ),
+    );
+  });
+
   it('shows the server error message when saving fails', async () => {
     svc.create.mockRejectedValue({ response: { data: { message: ['uno', 'dos'] } } });
     renderScreen();

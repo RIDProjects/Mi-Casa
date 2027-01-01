@@ -4,6 +4,7 @@ import { EntityManager, In, Repository } from 'typeorm';
 import { Debt, DebtType } from '../database/entities/debt.entity';
 import { DebtPayment } from '../database/entities/debt-payment.entity';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
+import { currentMonthInAppTimezone } from '../common/dates';
 import { computeDebtOffset, DebtOffset, OffsetPriority } from './debt-offset';
 
 export interface DebtSnapshot {
@@ -138,6 +139,8 @@ interface CreateDebtDto {
   isPaid?: boolean;
   interestRate?: number;
   minimumPayment?: number;
+  monthlyPayment?: number | null;
+  paymentDay?: number | null;
 }
 
 interface UpdateDebtDto {
@@ -149,6 +152,8 @@ interface UpdateDebtDto {
   paidAt?: Date;
   interestRate?: number;
   minimumPayment?: number;
+  monthlyPayment?: number | null;
+  paymentDay?: number | null;
 }
 
 @Injectable()
@@ -180,52 +185,151 @@ export class DebtsService {
     });
   }
 
-  /** Registers an abono: lowers the balance and keeps the history; the debt is paid when nothing is left. */
-  async addPayment(debtId: string, houseId: string, dto: { id?: string; amount: number; note?: string }) {
-    const amount = Math.round(Number(dto.amount) * 100) / 100;
-    if (!Number.isFinite(amount) || amount <= 0) throw new BadRequestException('El abono debe ser mayor a cero');
-    const storedAbono = async (m: EntityManager) => {
-      if (!dto.id) return null;
-      return (await m.findOne(DebtPayment, { where: { id: dto.id }, relations: { debt: { house: true } } })) as DebtPayment | null;
-    };
-    const sameAbono = (prior: DebtPayment) => {
-      // A client id must never reveal or take over another debt's or house's abono.
-      if (prior.debt?.id !== debtId || prior.debt?.house?.id !== houseId) {
-        throw new ConflictException('Ese identificador ya está en uso');
-      }
-    };
-    return saveOrReuse(() => this.debtRepo.manager.transaction(async (m) => {
-      const debt = await m.findOne(Debt, { where: { id: debtId, house: { id: houseId } } });
-      if (!debt) throw new NotFoundException('Deuda no encontrada');
-      // A retried send of the same abono answers with the one already stored: the balance is lowered once.
-      const prior = await storedAbono(m);
+  async isDueForMonth(id: string, houseId: string, _month?: string, manager?: EntityManager): Promise<boolean> {
+    const debt = manager
+      ? await manager.findOne(Debt, { where: { id, house: { id: houseId } } })
+      : await this.debtRepo.findOne({ where: { id, house: { id: houseId } } });
+    return (
+      !!debt &&
+      !debt.isPaid &&
+      debt.type === DebtType.I_OWE &&
+      Number(debt.amount ?? 0) > 0
+    );
+  }
+
+  private assertSameAbono(prior: DebtPayment, debtId: string, houseId: string) {
+    // A client id must never reveal or take over another debt's or house's abono.
+    if (prior.debt?.id !== debtId || prior.debt?.house?.id !== houseId) {
+      throw new ConflictException('Ese identificador ya está en uso');
+    }
+  }
+
+  /** Shared transactional body: `m` is the active transaction's EntityManager. */
+  private async addPaymentWithManager(
+    m: EntityManager,
+    debtId: string,
+    houseId: string,
+    dto: { id?: string; amount: number; note?: string },
+    options: { debt?: Debt; preloadedPrior?: DebtPayment | null; capToBalance?: boolean } = {},
+  ) {
+    const requested = Math.round(Number(dto.amount) * 100) / 100;
+    if (!Number.isFinite(requested) || requested <= 0) {
+      throw new BadRequestException('El abono debe ser mayor a cero');
+    }
+    const debt = options.debt ?? (await m.findOne(Debt, { where: { id: debtId, house: { id: houseId } } }));
+    if (!debt) throw new NotFoundException('Deuda no encontrada');
+    const storedPrior =
+      options.preloadedPrior !== undefined
+        ? options.preloadedPrior
+        : dto.id
+          ? await m.findOne(DebtPayment, { where: { id: dto.id }, relations: { debt: { house: true } } })
+          : null;
+    if (storedPrior) {
+      this.assertSameAbono(storedPrior, debtId, houseId);
+      return { debt, payment: storedPrior };
+    }
+    if (debt.isPaid) throw new BadRequestException('La deuda ya está pagada');
+    const balance = Number(debt.amount);
+    const amount = options.capToBalance
+      ? Math.round(Math.min(requested, balance) * 100) / 100
+      : requested;
+    if (amount <= 0) throw new BadRequestException('La deuda no tiene saldo pendiente');
+    if (amount > balance) throw new BadRequestException('El abono no puede ser mayor que lo que se debe');
+    const payment = await m.save(
+      DebtPayment,
+      m.create(DebtPayment, {
+        ...(dto.id ? { id: dto.id } : {}),
+        debt,
+        amount,
+        note: dto.note?.trim() || null,
+      }),
+    );
+    debt.amount = Math.round((balance - amount) * 100) / 100;
+    if (Number(debt.amount) === 0) {
+      debt.isPaid = true;
+      debt.paidAt = new Date();
+    }
+    await m.save(Debt, debt);
+    return { debt, payment };
+  }
+
+  /**
+   * Registers an abono: lowers the balance and keeps the history; the debt is paid when nothing is left.
+   * With `manager` it joins the caller's transaction (S13 confirmation atomicity).
+   */
+  async addPayment(
+    debtId: string,
+    houseId: string,
+    dto: { id?: string; amount: number; note?: string },
+    manager?: EntityManager,
+  ) {
+    if (manager) return this.addPaymentWithManager(manager, debtId, houseId, dto);
+    return saveOrReuse(
+      () => this.debtRepo.manager.transaction(async (m) => this.addPaymentWithManager(m, debtId, houseId, dto)),
+      async () => {
+        // Two copies arrived together and the other one won: answer with what it stored.
+        if (!dto.id) return null;
+        const prior = await this.debtRepo.manager.findOne(DebtPayment, {
+          where: { id: dto.id },
+          relations: { debt: { house: true } },
+        });
+        const debt = await this.debtRepo.findOne({ where: { id: debtId, house: { id: houseId } } });
+        if (!prior || !debt) return null;
+        this.assertSameAbono(prior, debtId, houseId);
+        return { debt, payment: prior };
+      },
+    );
+  }
+
+  /**
+   * Registers the fixed monthly abono of the S13 reminder: an abono for the reminder amount, never
+   * more than what is still owed, idempotent by the confirmation id (`dto.id`), so confirming twice
+   * (or two concurrent confirms) can only ever lower the balance once. Pass `manager` to participate
+   * in the caller's transaction (the confirmation's row lock + balance + paymentReference commit together).
+   */
+  async registerFixedPayment(
+    debtId: string,
+    houseId: string,
+    dto: { id?: string; amount: number; note?: string },
+    manager?: EntityManager,
+  ) {
+    const requested = Math.round(Number(dto.amount) * 100) / 100;
+    if (!Number.isFinite(requested) || requested <= 0) throw new BadRequestException('El abono debe ser mayor a cero');
+    if (manager) {
+      const prior = dto.id
+        ? await manager.findOne(DebtPayment, { where: { id: dto.id }, relations: { debt: { house: true } } })
+        : null;
       if (prior) {
-        sameAbono(prior);
+        this.assertSameAbono(prior, debtId, houseId);
+        const debt = await manager.findOne(Debt, { where: { id: debtId, house: { id: houseId } } });
+        if (!debt) throw new NotFoundException('Deuda no encontrada');
         return { debt, payment: prior };
       }
+      const debt = await manager.findOne(Debt, { where: { id: debtId, house: { id: houseId } } });
+      if (!debt) throw new NotFoundException('Deuda no encontrada');
       if (debt.isPaid) throw new BadRequestException('La deuda ya está pagada');
-      const balance = Number(debt.amount);
-      if (amount > balance) throw new BadRequestException('El abono no puede ser mayor que lo que se debe');
-      const payment = await m.save(
-        DebtPayment,
-        m.create(DebtPayment, { ...(dto.id ? { id: dto.id } : {}), debt, amount, note: dto.note?.trim() || null }),
+      if (Number(debt.amount) <= 0) throw new BadRequestException('La deuda no tiene saldo pendiente');
+      return this.addPaymentWithManager(
+        manager,
+        debtId,
+        houseId,
+        { ...dto, amount: requested },
+        { debt, preloadedPrior: prior, capToBalance: true },
       );
-      debt.amount = Math.round((balance - amount) * 100) / 100;
-      if (debt.amount === 0) {
-        debt.isPaid = true;
-        debt.paidAt = new Date();
+    }
+    if (dto.id && this.paymentRepo) {
+      const prior = await this.paymentRepo.findOne({ where: { id: dto.id }, relations: { debt: { house: true } } });
+      if (prior) {
+        this.assertSameAbono(prior, debtId, houseId);
+        return { debt: await this.findOne(debtId, houseId), payment: prior };
       }
-      await m.save(Debt, debt);
-      return { debt, payment };
-    }), async () => {
-      // Two copies arrived together and the other one won: answer with what it stored.
-      if (!dto.id) return null;
-      const prior = await storedAbono(this.debtRepo.manager);
-      const debt = await this.debtRepo.findOne({ where: { id: debtId, house: { id: houseId } } });
-      if (!prior || !debt) return null;
-      sameAbono(prior);
-      return { debt, payment: prior };
-    });
+    }
+    const debt = await this.debtRepo.findOne({ where: { id: debtId, house: { id: houseId } } });
+    if (!debt) throw new NotFoundException('Deuda no encontrada');
+    if (debt.isPaid) throw new BadRequestException('La deuda ya está pagada');
+    const amount = Math.round(Math.min(requested, Number(debt.amount)) * 100) / 100;
+    if (amount <= 0) throw new BadRequestException('La deuda no tiene saldo pendiente');
+    return this.addPayment(debtId, houseId, { id: dto.id, amount, note: dto.note });
   }
 
   /** Undoes an abono: gives the amount back and reopens a debt that this abono had paid off. */
@@ -252,6 +356,23 @@ export class DebtsService {
     await this.findOne(debtId, houseId);
     if (!this.paymentRepo) return [];
     return this.paymentRepo.find({ where: { debt: { id: debtId } }, order: { createdAt: 'DESC' } });
+  }
+
+  /**
+   * Sum of the house's abonos (debt_payments) created in `month` (YYYY-MM),
+   * using the app timezone (America/Havana) like the rest of the month rules.
+   * Amounts are already in the house local currency (debts carry no currency).
+   */
+  async sumPaidForMonth(houseId: string, month: string): Promise<number> {
+    if (!houseId || !this.paymentRepo) return 0;
+    const payments = await this.paymentRepo.find({
+      where: { debt: { house: { id: houseId } } },
+      relations: ['debt', 'debt.house'],
+    });
+    const total = payments
+      .filter((p) => currentMonthInAppTimezone(new Date(p.createdAt)) === month)
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    return Math.round(total * 100) / 100;
   }
 
   async findOne(id: string, houseId: string) {

@@ -1,6 +1,7 @@
 import { IsString, IsNumber, IsDateString, IsEnum, IsOptional, IsUUID, Min, Max, Length } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { TransactionType, PaymentMethod } from '../../database/entities/transaction.entity';
+import { normalizeDateToAppTimezone } from '../../common/dates';
 
 // Nombres de campo en español: es lo que TransactionsService.fromFrontend()
 // espera y lo que el frontend/mobile siempre mandaron (ver transacciones.tsx).
@@ -30,6 +31,9 @@ export class CreateTransactionDto {
 
   @IsOptional() @IsString() nombreTarjeta?: string;
 
+  // S4: stored dates are always YYYY-MM-DD in America/Havana (an ISO timestamp
+  // like 2026-02-01T02:00:00Z becomes 2026-01-31); plain dates are untouched.
+  @Transform(({ value }) => normalizeDateToAppTimezone(value))
   @IsDateString() fecha: string;
 
   @IsOptional() @IsString() notas?: string;

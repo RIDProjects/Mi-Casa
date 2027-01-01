@@ -9,6 +9,7 @@ import { savingsService } from '../services/savings.service';
 import { SavingsGoal } from '../types';
 import { MetasStackParamList } from '../navigation/types';
 import { formatMoney } from '../utils/currency';
+import { addMonthsClamped, havanaDateParts } from '../utils/dates';
 import { useManualRefresh } from '../hooks/useManualRefresh';
 import { useTheme, useThemedStyles } from '../theme/ThemeContext';
 import { fonts, radius, Tone, toneInk, toneTint } from '../theme/tokens';
@@ -70,12 +71,17 @@ const createStyles = (c: ThemeColors) =>
 
 const MONTHS_ES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
 
-/** "jul 2026": the month the goal is planned to be reached (creation date + planned months). Null if unknown. */
+/**
+ * "jul 2026": the month the goal is planned to be reached. The creation date is
+ * read in Havana and months are added with day clamping, so 31 Jan + 1 month is
+ * February, never March (S3, S6). Null if unknown.
+ */
 const targetMonthLabel = (createdAt: string, months: number): string | null => {
   const created = new Date(createdAt);
   if (isNaN(created.getTime()) || !(months > 0)) return null;
-  const target = new Date(Date.UTC(created.getUTCFullYear(), created.getUTCMonth() + months, 1));
-  return `${MONTHS_ES[target.getUTCMonth()]} ${target.getUTCFullYear()}`;
+  const createdLocal = havanaDateParts(created);
+  const target = addMonthsClamped(createdLocal.year, createdLocal.month, createdLocal.day, months);
+  return `${MONTHS_ES[target.month - 1]} ${target.year}`;
 };
 
 const errorMessage = (err: any): string => {

@@ -22,24 +22,22 @@ import {
 import { Skeleton } from '../components/ui/Skeleton';
 import { ProgressBar } from '../components/ui/ProgressBar';
 import { MONTHS } from '../lib/format';
+import { hourLocal } from '../lib/dates';
+import { useVisibleMonth } from '../hooks/useVisibleMonth';
 import { CHART_TOOLTIP, CHART_TOOLTIP_LABEL, CHART_TOOLTIP_ITEM } from '../lib/chart';
+import { computeRealMonthAdvisory, AdvisoryStatus } from '../lib/dashboardAdvisory';
 
 const safeNum = (n: unknown): number => { const v = Number(n); return Number.isFinite(v) ? v : 0; };
 
-const currentMonth     = new Date().getMonth() + 1;
-const currentYear      = new Date().getFullYear();
-const currentMonthPad  = String(currentMonth).padStart(2, '0');
-const currentMonthName = MONTHS.find(m => m.value === currentMonthPad)?.label ?? '';
-const GREETING = (() => {
-  const h = new Date().getHours();
-  return h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
-})();
-
-type AdvisoryStatus = 'ok' | 'warning' | 'danger';
 const ADVISORY: Record<AdvisoryStatus, { label: string; sub: string; bg: string; text: string; dot: string }> = {
-  ok:      { label: 'En camino con tus metas',   sub: 'Tus gastos están dentro del presupuesto.',        bg: 'bg-success/10 border border-success/25 ',     text: 'text-ok-ink ', dot: 'bg-success' },
-  warning: { label: 'Cuidado con los gastos',    sub: 'Estás cerca del límite del presupuesto mensual.', bg: 'bg-warning/10 border border-warning/25 ',           text: 'text-warn-ink ',   dot: 'bg-warning' },
-  danger:  { label: 'Gastos superan ingresos',   sub: 'Revisa tu presupuesto — estás en déficit.',       bg: 'bg-danger/10 border border-danger/25 ',                   text: 'text-danger-ink ',       dot: 'bg-danger' },
+  ok:      { label: 'En camino con tus metas',   sub: 'Tus gastos reales de este mes están dentro de tus ingresos.',   bg: 'bg-success/10 border border-success/25 ',     text: 'text-ok-ink ', dot: 'bg-success' },
+  warning: { label: 'Cuidado con los gastos',    sub: 'Ya gastaste más del 80% de los ingresos reales de este mes.',   bg: 'bg-warning/10 border border-warning/25 ',           text: 'text-warn-ink ',   dot: 'bg-warning' },
+  danger:  { label: 'Gastos superan ingresos',   sub: 'Tus gastos reales de este mes superan tus ingresos.',           bg: 'bg-danger/10 border border-danger/25 ',                   text: 'text-danger-ink ',       dot: 'bg-danger' },
+};
+const ADVISORY_PLAN: Record<AdvisoryStatus, { label: string; sub: string; bg: string; text: string; dot: string }> = {
+  ok:      { label: 'En camino con tus metas',   sub: 'Según tu presupuesto, tus gastos están dentro del plan.',        bg: 'bg-success/10 border border-success/25 ',     text: 'text-ok-ink ', dot: 'bg-success' },
+  warning: { label: 'Cuidado con los gastos',    sub: 'Según tu presupuesto, estás cerca del límite mensual planificado.', bg: 'bg-warning/10 border border-warning/25 ',           text: 'text-warn-ink ',   dot: 'bg-warning' },
+  danger:  { label: 'Gastos superan ingresos',   sub: 'Según tu presupuesto, los gastos del plan superan los ingresos.', bg: 'bg-danger/10 border border-danger/25 ',                   text: 'text-danger-ink ',       dot: 'bg-danger' },
 };
 
 function thermometerLabel(pct: number) { return pct > 100 ? '¡Superado!' : pct > 80 ? 'Cerca del límite' : 'Todo bajo control'; }
@@ -50,6 +48,11 @@ export default function Dashboard() {
   const router = useRouter();
   const { hasPermission, isAdminGlobal, isAuthenticated, user } = useAuthStore();
   const { fmt: cfmt } = useCurrencyFormatter();
+  const { year: currentYear, month: currentMonth } = useVisibleMonth();
+  const currentMonthPad  = String(currentMonth).padStart(2, '0');
+  const currentMonthName = MONTHS.find(m => m.value === currentMonthPad)?.label ?? '';
+  const h = hourLocal();
+  const greeting = h < 12 ? 'Buenos días' : h < 19 ? 'Buenas tardes' : 'Buenas noches';
 
   useEffect(() => {
     if (isAuthenticated && isAdminGlobal()) router.replace('/admin');
@@ -70,7 +73,7 @@ export default function Dashboard() {
   const { data: globalSummary, isError: isGlobalSummaryError, refetch: refetchGlobalSummary } = useQuery('globalSummary', () => summaryAPI.getGlobal().then(r => r.data), { retry: false, staleTime: 60000 });
   const { data: insights, isError: isInsightsError, refetch: refetchInsights }      = useQuery('dashboardInsights', () => insightsAPI.get().then(r => r.data), { retry: false, staleTime: 60000 });
   const { data: txSummary, isError: isTxSummaryError, refetch: refetchTxSummary }     = useQuery(
-    ['transactionsDashboard', budgetSummary?.totalMonthlyIncome, budgetSummary?.totalMonthlyExpenses],
+    ['transactionsDashboard', currentYear, currentMonth, budgetSummary?.totalMonthlyIncome, budgetSummary?.totalMonthlyExpenses],
     () => transactionsAPI.getSummary(currentYear, currentMonth, budgetSummary?.totalMonthlyIncome, budgetSummary?.totalMonthlyExpenses),
     { select: d => d.data as { totalIncome: number; totalExpenses: number; expectedExpenses: number } },
   );
@@ -82,25 +85,42 @@ export default function Dashboard() {
   const balance      = debtsSummary?.balance ?? 0;
   const txPct        = txSummary && txSummary.expectedExpenses > 0 ? (txSummary.totalExpenses / txSummary.expectedExpenses) * 100 : 0;
 
-  const advisoryStatus: AdvisoryStatus = budgetSummary?.advisory
+  const planAdvisoryStatus: AdvisoryStatus = budgetSummary?.advisory
     ?? (budgetSummary ? (budgetSummary.available < 0 ? 'danger' : budgetSummary.totalMonthlyExpenses / budgetSummary.totalMonthlyIncome > 0.8 ? 'warning' : 'ok') : 'ok');
+  const realMonthAdvisoryStatus = computeRealMonthAdvisory((globalSummary as any)?.month);
+  const advisoryStatus: AdvisoryStatus = realMonthAdvisoryStatus ?? planAdvisoryStatus;
+  const advisoryContent = realMonthAdvisoryStatus ? ADVISORY[advisoryStatus] : ADVISORY_PLAN[advisoryStatus];
 
   const investList  = Array.isArray(allInvestments) ? (allInvestments as any[]) : [];
   const debtList    = Array.isArray(allDebts) ? (allDebts as any[]) : [];
   const avgDebtCost = debtList.length > 0 ? debtList.reduce((s: number, d: any) => s + (Number(d.interestRate) || 0), 0) / debtList.length : 0;
   const avgInvestReturn = investList.length > 0 ? investList.reduce((s: number, i: any) => s + (Number(i.tna ?? i.rate) || 0), 0) / investList.length : 0;
 
-  const categoryPieData = useMemo(() => {
-    if (!firstBudget?.categories) return [];
+  const { categoryPieData, pieMissingRates } = useMemo(() => {
+    if (!firstBudget?.categories) return { categoryPieData: [], pieMissingRates: [] as string[] };
     const PERIOD_DIV: Record<string, number> = { daily: 1/30, weekly: 1/4, biweekly: 1/2, monthly: 1, bimonthly: 2, quarterly: 3, fourmonthly: 4, semiannual: 6, annual: 12 };
-    return (firstBudget.categories as any[])
+    const rates = (firstBudget as any).rates as Record<string, number | null> | undefined;
+    const localCode = (firstBudget as any).localCurrency as string | null | undefined;
+    const missing = new Set<string>();
+    const data = (firstBudget.categories as any[])
       .map((cat: any) => ({
         name: cat.name,
-        value: (cat.expenses ?? []).reduce((s: number, e: any) => s + Number(e.amount) / (PERIOD_DIV[e.periodicity] ?? 1), 0),
+        value: (cat.expenses ?? []).reduce((s: number, e: any) => {
+          const monthly = Number(e.amount) / (PERIOD_DIV[e.periodicity] ?? 1);
+          const code = e.currencyCode;
+          if (!rates || !code || (localCode && code === localCode)) return s + monthly;
+          const rate = rates[code];
+          if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) {
+            missing.add(code);
+            return s;
+          }
+          return s + monthly * rate;
+        }, 0),
       }))
       .filter((d: any) => d.value > 0)
       .sort((a: any, b: any) => b.value - a.value)
       .slice(0, 6);
+    return { categoryPieData: data, pieMissingRates: Array.from(missing).sort() };
   }, [firstBudget]);
 
   if (loadingDebts) {
@@ -131,7 +151,7 @@ export default function Dashboard() {
       {/* ── Header ── */}
       <div className="mb-8 flex items-start justify-between flex-wrap gap-3">
         <div>
-          <p className="text-sm text-on-surface-variant font-medium">{GREETING}, {user?.name?.split(' ')[0]}</p>
+          <p className="text-sm text-on-surface-variant font-medium">{greeting}, {user?.name?.split(' ')[0]}</p>
           <h1 className="font-page-title text-page-title text-on-surface tracking-tight mt-0.5">
             {currentMonthName} {currentYear}
           </h1>
@@ -199,11 +219,11 @@ export default function Dashboard() {
           </div>
 
           {/* Advisory */}
-          <div className={`flex items-center gap-3 px-4 py-3 rounded-xl ${ADVISORY[advisoryStatus].bg}`}>
-            <div className={`w-2 h-2 rounded-full shrink-0 ${ADVISORY[advisoryStatus].dot}`} />
+          <div className={`flex items-center gap-3 px-4 py-3 rounded-xl ${advisoryContent.bg}`}>
+            <div className={`w-2 h-2 rounded-full shrink-0 ${advisoryContent.dot}`} />
             <div>
-              <p className={`font-semibold text-sm ${ADVISORY[advisoryStatus].text}`}>{ADVISORY[advisoryStatus].label}</p>
-              <p className={`text-xs opacity-75 mt-0.5 ${ADVISORY[advisoryStatus].text}`}>{ADVISORY[advisoryStatus].sub}</p>
+              <p className={`font-semibold text-sm ${advisoryContent.text}`}>{advisoryContent.label}</p>
+              <p className={`text-xs opacity-75 mt-0.5 ${advisoryContent.text}`}>{advisoryContent.sub}</p>
             </div>
           </div>
         </div>
@@ -285,7 +305,7 @@ export default function Dashboard() {
         {budgetSummary && budgetSummary.antExpensesTotal > 0 && (
           <div className="bg-warning/10 border border-warning/25 rounded-2xl p-5">
             <h2 className="text-sm font-semibold text-warn-ink mb-4 flex items-center gap-2">
-              <Bug className="w-4 h-4" /> Gastos Hormiga del Mes
+              <Bug className="w-4 h-4" /> Gastos Hormiga del presupuesto
             </h2>
             <div className="grid grid-cols-2 gap-3">
               <div className="bg-surface-gray rounded-xl p-3 text-center">
@@ -304,20 +324,27 @@ export default function Dashboard() {
         )}
 
         {/* Pie chart */}
-        {categoryPieData.length > 0 && (
+        {(categoryPieData.length > 0 || pieMissingRates.length > 0) && (
           <div className="bg-panel rounded-2xl border border-border-light shadow-premium p-5">
             <h2 className="text-sm font-semibold text-on-surface mb-2">Gastos por categoría</h2>
-            <ResponsiveContainer width="100%" height={200}>
-              <PieChart>
-                <Pie animationDuration={1200} animationEasing="ease-out" data={categoryPieData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} dataKey="value" paddingAngle={3}>
-                  {categoryPieData.map((_: any, idx: number) => (
-                    <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip formatter={(v: number) => cfmt(v)} contentStyle={CHART_TOOLTIP} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} />
-                <Legend iconSize={8} wrapperStyle={{ fontSize: '11px' }} />
-              </PieChart>
-            </ResponsiveContainer>
+            {pieMissingRates.length > 0 && (
+              <p className="text-xs text-warn-ink mb-2">
+                Sin tasa de cambio para {pieMissingRates.join(', ')}: esas categorías no se suman al gráfico.
+              </p>
+            )}
+            {categoryPieData.length > 0 && (
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie animationDuration={1200} animationEasing="ease-out" data={categoryPieData} cx="50%" cy="50%" innerRadius={55} outerRadius={80} dataKey="value" paddingAngle={3}>
+                    {categoryPieData.map((_: any, idx: number) => (
+                      <Cell key={idx} fill={PIE_COLORS[idx % PIE_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(v: number) => cfmt(v)} contentStyle={CHART_TOOLTIP} labelStyle={CHART_TOOLTIP_LABEL} itemStyle={CHART_TOOLTIP_ITEM} />
+                  <Legend iconSize={8} wrapperStyle={{ fontSize: '11px' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            )}
           </div>
         )}
 

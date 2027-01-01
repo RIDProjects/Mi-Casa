@@ -3,6 +3,7 @@ import { AxiosError } from 'axios';
 import apiClient, { registerUnauthorizedHandler } from '../../services/apiClient';
 import { getConnectivity, markOffline, resetConnectivityForTests } from '../connectivity';
 import { loadRead, saveRead } from '../readCache';
+import { getServedCacheAt, resetServedCacheForTests } from '../servedCache';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -116,5 +117,104 @@ describe('apiClient offline behaviour', () => {
     expect(onUnauthorized).toHaveBeenCalled();
     expect(await AsyncStorage.getItem('token')).toBeNull();
     expect(await loadRead('some-key')).toBeNull();
+  });
+});
+
+// 2026-10-31 23:00 Havana (UTC-4) is already 1 Nov in UTC; 2026-11-01 10:00 Havana (UTC-5).
+const OCT_31_23_HAVANA = new Date('2026-11-01T03:00:00Z');
+const NOV_1_10_HAVANA = new Date('2026-11-01T15:00:00Z');
+
+describe('apiClient cached data across Havana months (S12)', () => {
+  let adapter: jest.Mock;
+  const col = (config: any, data: any) => ({ data, status: 200, statusText: 'OK', headers: {}, config, request: {} });
+  const netErr = (config: any) => new AxiosError('Network Error', 'ERR_NETWORK', config);
+
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    resetConnectivityForTests();
+    resetServedCacheForTests();
+    adapter = jest.fn();
+    apiClient.defaults.adapter = adapter as any;
+  });
+
+  afterEach(() => {
+    resetConnectivityForTests();
+    resetServedCacheForTests();
+    jest.useRealTimers();
+  });
+
+  const saveCached = async (url: string, data: unknown, savedOn: Date): Promise<number> => {
+    jest.useFakeTimers();
+    jest.setSystemTime(savedOn);
+    const key = apiClient.getUri({ url, method: 'get' } as any);
+    await saveRead(key, data);
+    return (await loadRead(key))!.at;
+  };
+
+  it('serves a cached response from the same Havana month and exposes its saved time', async () => {
+    await saveCached('/summary', { total: 5 }, new Date('2026-11-05T15:00:00Z'));
+    const key = apiClient.getUri({ url: '/summary', method: 'get' } as any);
+    const savedAt = (await loadRead(key))!.at;
+    jest.setSystemTime(new Date('2026-11-05T18:00:00Z'));
+    markOffline();
+
+    const res = await apiClient.get('/summary');
+    expect(res.data).toEqual({ total: 5 });
+    expect(getServedCacheAt()).toBe(savedAt);
+    expect(adapter).not.toHaveBeenCalled();
+  });
+
+  it.each(['/summary', '/budget'])('does not serve last Havana month cache for %s as current data', async (url) => {
+    await saveCached(url, { total: 999 }, OCT_31_23_HAVANA);
+    jest.setSystemTime(NOV_1_10_HAVANA);
+    markOffline();
+    adapter.mockImplementation(async (config) => {
+      throw netErr(config);
+    });
+
+    await expect(apiClient.get(url)).rejects.toMatchObject({ code: 'ERR_NETWORK' });
+    expect(getServedCacheAt()).toBeNull();
+  });
+
+  it.each(['/net-worth', '/emergency-fund/coverage', '/purchases/lists'])(
+    'serves last Havana month cache for %s and records when it was saved',
+    async (url) => {
+      const savedAt = await saveCached(url, { total: 100 }, OCT_31_23_HAVANA);
+      jest.setSystemTime(NOV_1_10_HAVANA);
+      markOffline();
+
+      const res = await apiClient.get(url);
+      expect(res.data).toEqual({ total: 100 });
+      expect(getServedCacheAt()).toBe(savedAt);
+      expect(adapter).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not fall back to last month cache of /summary when the network fails', async () => {
+    await saveCached('/summary', { total: 999 }, OCT_31_23_HAVANA);
+    jest.setSystemTime(NOV_1_10_HAVANA);
+    adapter.mockImplementation(async (config) => {
+      throw netErr(config);
+    });
+
+    await expect(apiClient.get('/summary')).rejects.toMatchObject({ code: 'ERR_NETWORK' });
+    expect(getServedCacheAt()).toBeNull();
+  });
+
+  it('forgets the saved time once fresh server data arrives', async () => {
+    await saveCached('/net-worth', { total: 100 }, OCT_31_23_HAVANA);
+    jest.setSystemTime(NOV_1_10_HAVANA);
+    markOffline();
+    adapter.mockImplementation(async (config) => {
+      throw netErr(config);
+    });
+    await apiClient.get('/net-worth');
+    expect(getServedCacheAt()).not.toBeNull();
+
+    resetConnectivityForTests();
+    adapter.mockImplementation(async (config) => col(config, { total: 200 }));
+    const res = await apiClient.get('/net-worth');
+    expect(res.data).toEqual({ total: 200 });
+    expect(getServedCacheAt()).toBeNull();
   });
 });

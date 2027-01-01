@@ -13,6 +13,7 @@ import {
   TrendingUp, CheckCircle, Calendar, DollarSign, ChevronRight,
 } from 'lucide-react';
 import { useCurrencyFormatter } from '../lib/currency';
+import { addMonthsClamped, parseLocalDate, todayLocalISO } from '../lib/dates';
 import { getErrorMessage } from '../utils/errors';
 import { SortableTh } from '../components/ui/SortableTh';
 import { useTableSort } from '../hooks/useTableSort';
@@ -127,6 +128,8 @@ export default function MetasPage() {
     const total = goals.reduce((s: number, g: any) => s + Number(g.mesesParaAhorrarla || 0) * 30, 0);
     return Math.round(total / goals.length);
   }, [goals]);
+
+  const todayISO = todayLocalISO();
 
   return (
     <Layout>
@@ -252,7 +255,7 @@ export default function MetasPage() {
                 const tasa = Number(g.tasaInteres || 0);
                 const isMain = idx === 0 && activeTab === 'Activas';
                 const completionDate = meses > 0
-                  ? (() => { const d = new Date(); d.setMonth(d.getMonth() + meses); return d; })()
+                  ? parseLocalDate(addMonthsClamped(todayISO, meses))
                   : null;
 
                 if (isMain) {

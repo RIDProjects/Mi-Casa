@@ -47,17 +47,21 @@ export function resolveRate(
   return valid(rate) ? rate : null;
 }
 
-/** Converts an amount in `currencyCode` to local; unconverted when no rate exists. */
+/**
+ * Converts an amount in `currencyCode` to local. Returns null when a foreign
+ * currency has no usable rate (never pretends the rate is 1, never returns
+ * the raw amount as if it were local): callers exclude the amount and flag it.
+ */
 export function toLocalAmount(
   amount: number | string | null | undefined,
   currencyCode: string | null | undefined,
   localCode: string | undefined | null,
   rates: Rates,
-): number {
+): number | null {
   const value = Number(amount) || 0;
   if (!currencyCode || currencyCode === localCode) return value;
   const rate = rates[currencyCode];
-  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? value * rate : value;
+  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0 ? value * rate : null;
 }
 
 export function useCurrencyFormatter() {
