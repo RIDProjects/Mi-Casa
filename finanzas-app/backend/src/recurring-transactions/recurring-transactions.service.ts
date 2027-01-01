@@ -2,7 +2,10 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { RecurringTransaction } from '../database/entities/recurring-transaction.entity';
+import { RecurringGeneration } from '../database/entities/recurring-generation.entity';
 import { Transaction, TransactionType, PaymentMethod } from '../database/entities/transaction.entity';
+import { clampDay } from '../common/dates';
+import { isUniqueViolation } from '../common/utils/client-id';
 
 interface CreateRecurringTransactionDto {
   name: string;
@@ -76,29 +79,57 @@ export class RecurringTransactionsService {
     let generated = 0;
 
     for (const rt of active) {
-      if (rt.lastGeneratedAt && rt.lastGeneratedAt.startsWith(monthKey)) {
-        continue;
+      // Clamp 29-31 to the month's last day (e.g. Feb 28/29, Apr 30).
+      const date = clampDay(year, month, rt.dayOfMonth);
+
+      try {
+        const created = await this.txRepo.manager.transaction(async (manager) => {
+          const genRepo = manager.getRepository(RecurringGeneration);
+          const existing = await genRepo.findOne({
+            where: { recurringId: rt.id, month: monthKey },
+          });
+          if (existing) return false;
+
+          // Claim the (recurring, month) slot first. The unique constraint is
+          // the concurrency guard; the marker, transaction and lastGeneratedAt
+          // all commit or roll back together.
+          const marker = genRepo.create({
+            recurringId: rt.id,
+            month: monthKey,
+            transactionId: null,
+          });
+          await genRepo.save(marker);
+
+          const txRepo = manager.getRepository(Transaction);
+          const tx = txRepo.create({
+            type: TransactionType.EXPENSE,
+            concept: rt.name,
+            category: rt.category,
+            amount: rt.amount,
+            paymentMethod: PaymentMethod.TRANSFER,
+            date,
+            house: { id: houseId } as any,
+          });
+          const savedTx = await txRepo.save(tx);
+
+          marker.transactionId = savedTx.id;
+          await genRepo.save(marker);
+
+          const rtRepo = manager.getRepository(RecurringTransaction);
+          const freshRt = await rtRepo.findOne({ where: { id: rt.id } });
+          if (freshRt && (!freshRt.lastGeneratedAt || String(freshRt.lastGeneratedAt).slice(0, 10) < date)) {
+            freshRt.lastGeneratedAt = date;
+            await rtRepo.save(freshRt);
+          }
+
+          return true;
+        });
+
+        if (created) generated++;
+      } catch (error) {
+        // Another request already claimed this (recurring, month): not an error.
+        if (!isUniqueViolation(error)) throw error;
       }
-
-      const day = Math.min(rt.dayOfMonth, 28);
-      const dd = String(day).padStart(2, '0');
-      const date = `${year}-${mm}-${dd}`;
-
-      const tx = this.txRepo.create({
-        type: TransactionType.EXPENSE,
-        concept: rt.name,
-        category: rt.category,
-        amount: rt.amount,
-        paymentMethod: PaymentMethod.TRANSFER,
-        date,
-        house: { id: houseId } as any,
-      });
-
-      await this.txRepo.save(tx);
-
-      rt.lastGeneratedAt = date;
-      await this.recurringRepo.save(rt);
-      generated++;
     }
 
     return { generated };
