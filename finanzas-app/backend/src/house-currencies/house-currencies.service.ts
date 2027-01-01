@@ -17,7 +17,8 @@ const MIN_RATE = 0.000000000001;
 /** numeric(12,2) and numeric(14,2) maxima used by the conversion columns. */
 const MAX_MONEY_12_2 = 9999999999.99;
 const MAX_MONEY_14_2 = 999999999999.99;
-const MAX_RATE_24_12 = 999999999999.999999999999;
+// numeric(24,12) maximum; in IEEE-754 double it evaluates to 1e12.
+const MAX_RATE_24_12 = 1e12;
 const MISSING_RATE_MESSAGE_LIMIT = 10;
 
 /** A rate row loaded from `exchange_rates` for the S9 conversion plan. */
