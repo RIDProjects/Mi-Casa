@@ -54,6 +54,14 @@ function buildFakeBackend(recurring: RecurringTransaction[], options: FakeOption
       transactions.push(stored);
       return stored;
     }),
+    find: jest.fn(async ({ where }) =>
+      transactions.filter(
+        (t) =>
+          (t.house?.id ?? t.house_id) === where.house.id &&
+          t.type === where.type &&
+          t.concept === where.concept,
+      ),
+    ),
   };
 
   const recurringRepoForManager = {
@@ -103,6 +111,8 @@ function makeRecurring(overrides: Partial<RecurringTransaction> = {}): Recurring
     dayOfMonth: 15,
     isActive: true,
     lastGeneratedAt: null,
+    createdAt: new Date('2025-01-01T12:00:00Z'),
+    updatedAt: new Date('2025-01-01T12:00:00Z'),
     house: { id: 'house-1' } as any,
     ...overrides,
   } as RecurringTransaction;
@@ -141,6 +151,94 @@ describe('RecurringTransactionsService.generateForMonth idempotency (S11)', () =
     expect(results.reduce((sum, r) => sum + r.generated, 0)).toBe(1);
     expect(transactions).toHaveLength(1);
     expect(generations.size).toBe(1);
+  });
+});
+
+describe('RecurringTransactionsService.generateForMonth pre-existing transactions (S11)', () => {
+  function seedOldTransaction(overrides: Record<string, any> = {}) {
+    return {
+      id: 'old-tx-1',
+      type: 'gasto',
+      concept: 'Renta',
+      category: 'Casa',
+      amount: 500,
+      paymentMethod: 'transferencia',
+      currencyCode: null,
+      originalAmount: null,
+      exchangeRate: null,
+      date: '2025-11-15',
+      house: { id: 'house-1' },
+      ...overrides,
+    };
+  }
+
+  it('treats an existing matching transaction in an older month as already generated and links the marker', async () => {
+    const { service, generations, transactions } = buildFakeBackend([makeRecurring()]);
+    transactions.push(seedOldTransaction());
+
+    await expect(service.generateForMonth('house-1', 2025, 11)).resolves.toEqual({ generated: 0 });
+
+    expect(transactions).toHaveLength(1);
+    expect(generations.get('rt-1|2025-11')).toMatchObject({
+      recurringId: 'rt-1',
+      month: '2025-11',
+      transactionId: 'old-tx-1',
+    });
+  });
+
+  it('does not treat a transaction with a different amount, category or foreign currency as already generated', async () => {
+    const { service, transactions } = buildFakeBackend([makeRecurring()]);
+    transactions.push(
+      seedOldTransaction({ id: 'other-amount', amount: 499 }),
+      seedOldTransaction({ id: 'other-category', category: 'Comida' }),
+      seedOldTransaction({ id: 'foreign', currencyCode: 'USD', originalAmount: 20 }),
+      seedOldTransaction({ id: 'other-month', date: '2025-10-15' }),
+    );
+
+    await expect(service.generateForMonth('house-1', 2025, 11)).resolves.toEqual({ generated: 1 });
+
+    expect(transactions.filter((t) => t.date === '2025-11-15' && String(t.id).startsWith('tx-'))).toHaveLength(1);
+  });
+});
+
+describe('RecurringTransactionsService.generateForMonth bootstrap catch-up (S11)', () => {
+  it('skips items created mid-month for catch-up while cron/manual includes all active items', async () => {
+    const oldItem = makeRecurring({
+      id: 'rt-old',
+      name: 'Renta',
+      createdAt: new Date('2025-12-15T12:00:00Z'),
+      updatedAt: new Date('2025-12-15T12:00:00Z'),
+    });
+    const midMonthItem = makeRecurring({
+      id: 'rt-new',
+      name: 'Internet',
+      dayOfMonth: 5,
+      createdAt: new Date('2026-01-10T12:00:00Z'),
+      updatedAt: new Date('2026-01-10T12:00:00Z'),
+    });
+
+    const catchUp = buildFakeBackend([oldItem, midMonthItem]);
+    await expect(
+      catchUp.service.generateForMonth('house-1', 2026, 1, { onlyCreatedBeforeMonth: true }),
+    ).resolves.toEqual({ generated: 1 });
+    expect(catchUp.transactions.map((t) => t.concept)).toEqual(['Renta']);
+
+    const cron = buildFakeBackend([oldItem, midMonthItem]);
+    await expect(cron.service.generateForMonth('house-1', 2026, 1)).resolves.toEqual({ generated: 2 });
+    expect(cron.transactions.map((t) => t.concept).sort()).toEqual(['Internet', 'Renta']);
+  });
+
+  it('treats an item updated/reactivated mid-month as mid-month (skips bootstrap catch-up)', async () => {
+    const reactivated = makeRecurring({
+      createdAt: new Date('2025-12-15T12:00:00Z'),
+      updatedAt: new Date('2026-01-20T12:00:00Z'),
+    });
+    const { service, transactions } = buildFakeBackend([reactivated]);
+
+    await expect(
+      service.generateForMonth('house-1', 2026, 1, { onlyCreatedBeforeMonth: true }),
+    ).resolves.toEqual({ generated: 0 });
+    expect(transactions).toHaveLength(0);
   });
 });
 
