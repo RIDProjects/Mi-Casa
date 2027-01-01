@@ -226,7 +226,17 @@ export default function DashboardScreen() {
   const balance = summary?.balance ?? (totalIngresos - totalGastos);
   const emergencyFund = summary?.emergencyFund ?? 0;
 
-  const isBalancePositive = balance >= 0;
+  // Hero shows real money left this month when the backend provides it;
+  // falls back to the planned budget surplus for older/cached responses.
+  const hasMonthBlock = summary?.monthRemaining != null;
+  const heroAmount = hasMonthBlock ? summary!.monthRemaining! : balance;
+  const monthIncome = summary?.monthIncome;
+  const monthSpent = summary?.monthSpent;
+  const heroSavingsRate = hasMonthBlock
+    ? (monthIncome && monthIncome > 0 ? (heroAmount / monthIncome) * 100 : undefined)
+    : summary?.savingsRate;
+
+  const isBalancePositive = heroAmount >= 0;
   const balanceTone: Tone = isBalancePositive ? 'ok' : 'danger';
   const unreadCount = notifications.filter((n) => !n.isRead).length;
   const activeCuotas = cuotas.filter((c) => c.paidInstallments < c.totalInstallments);
@@ -234,6 +244,12 @@ export default function DashboardScreen() {
   const usedRatio = totalIngresos > 0 ? totalGastos / totalIngresos : 0;
   const usedPct = Math.min(100, Math.round(usedRatio * 100));
   const ringTone: Tone = totalGastos > totalIngresos ? 'danger' : usedRatio > 0.8 ? 'warn' : 'ok';
+  // The hero ring/savings rate describe this month, so use the real month
+  // numbers when available (planned values stay on the cards below).
+  const heroUsedRatio = hasMonthBlock && monthIncome && monthIncome > 0
+    ? (monthSpent ?? 0) / monthIncome
+    : usedRatio;
+  const heroUsedPct = Math.min(100, Math.round(heroUsedRatio * 100));
 
   let advisoryTone: Tone = 'ok';
   let advisoryIcon: keyof typeof Ionicons.glyphMap = 'checkmark-circle-outline';
@@ -255,7 +271,7 @@ export default function DashboardScreen() {
   const showSummary = !isLoading && !isError;
 
   const daysLeft = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() - now.getDate() + 1;
-  const perDay = balance > 0 && daysLeft > 0 ? balance / daysLeft : 0;
+  const perDay = heroAmount > 0 && daysLeft > 0 ? heroAmount / daysLeft : 0;
   const recent = [...monthTransactions]
     .sort((a, b) => (a.fecha < b.fecha ? 1 : a.fecha > b.fecha ? -1 : 0))
     .slice(0, 3);
@@ -320,21 +336,21 @@ export default function DashboardScreen() {
                 <View style={styles.heroText}>
                   <Text style={styles.heroEyebrow}>{isBalancePositive ? 'Te quedan este mes' : 'Te pasaste este mes'}</Text>
                   <Text style={styles.heroBig} numberOfLines={1} adjustsFontSizeToFit>
-                    {isBalancePositive ? '+' : ''}{fmt(balance)}
+                    {isBalancePositive ? '+' : ''}{fmt(heroAmount)}
                   </Text>
                   {perDay > 0 ? (
                     <Text style={styles.heroSub}>{fmt(perDay)} por día · faltan {daysLeft} {daysLeft === 1 ? 'día' : 'días'}</Text>
                   ) : null}
-                  {summary?.savingsRate != null && (
+                  {heroSavingsRate != null && (
                     <Text style={styles.heroSub}>
-                      Tasa de ahorro <Text style={{ fontFamily: fonts.bold }}>{summary.savingsRate.toFixed(1)}%</Text>
+                      Tasa de ahorro <Text style={{ fontFamily: fonts.bold }}>{heroSavingsRate.toFixed(1)}%</Text>
                     </Text>
                   )}
                 </View>
                 <View style={{ width: 84, height: 84, alignItems: 'center', justifyContent: 'center' }}>
                   <View style={styles.heroRingBase} />
-                  <ProgressRing value={usedRatio} size={84} thickness={9} color={colors.onBrand}>
-                    <Text style={styles.heroRingValue}>{usedPct}%</Text>
+                  <ProgressRing value={heroUsedRatio} size={84} thickness={9} color={colors.onBrand}>
+                    <Text style={styles.heroRingValue}>{heroUsedPct}%</Text>
                     <Text style={styles.heroRingCaption}>usado</Text>
                   </ProgressRing>
                 </View>

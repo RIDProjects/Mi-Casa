@@ -4,6 +4,7 @@ import { EntityManager, In, Repository } from 'typeorm';
 import { Debt, DebtType } from '../database/entities/debt.entity';
 import { DebtPayment } from '../database/entities/debt-payment.entity';
 import { reuseByClientId, saveOrReuse } from '../common/utils/client-id';
+import { currentMonthInAppTimezone } from '../common/dates';
 import { computeDebtOffset, DebtOffset, OffsetPriority } from './debt-offset';
 
 export interface DebtSnapshot {
@@ -252,6 +253,23 @@ export class DebtsService {
     await this.findOne(debtId, houseId);
     if (!this.paymentRepo) return [];
     return this.paymentRepo.find({ where: { debt: { id: debtId } }, order: { createdAt: 'DESC' } });
+  }
+
+  /**
+   * Sum of the house's abonos (debt_payments) created in `month` (YYYY-MM),
+   * using the app timezone (America/Havana) like the rest of the month rules.
+   * Amounts are already in the house local currency (debts carry no currency).
+   */
+  async sumPaidForMonth(houseId: string, month: string): Promise<number> {
+    if (!houseId || !this.paymentRepo) return 0;
+    const payments = await this.paymentRepo.find({
+      where: { debt: { house: { id: houseId } } },
+      relations: ['debt', 'debt.house'],
+    });
+    const total = payments
+      .filter((p) => currentMonthInAppTimezone(new Date(p.createdAt)) === month)
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
+    return Math.round(total * 100) / 100;
   }
 
   async findOne(id: string, houseId: string) {

@@ -15,6 +15,14 @@ export function toMonthlySummary(raw: any): MonthlySummary {
     ? num(raw.budget.available)
     : totalIngresos - totalGastos;
 
+  const rawMonth = raw?.month;
+  const hasMonth = rawMonth != null && typeof rawMonth === 'object';
+  const monthIncome = hasMonth ? num(rawMonth.income) : undefined;
+  const monthSpent = hasMonth ? num(rawMonth.spent) : undefined;
+  const monthRemaining = hasMonth
+    ? (rawMonth.remaining != null ? num(rawMonth.remaining) : (monthIncome ?? 0) - (monthSpent ?? 0))
+    : undefined;
+
   return {
     month: now.getMonth() + 1,
     year: now.getFullYear(),
@@ -24,5 +32,8 @@ export function toMonthlySummary(raw: any): MonthlySummary {
     emergencyFund: num(raw?.emergencyFund?.current),
     savingsRate: totalIngresos > 0 ? (balance / totalIngresos) * 100 : undefined,
     currency: raw?.localCurrency || undefined,
+    monthIncome,
+    monthSpent,
+    monthRemaining,
   };
 }

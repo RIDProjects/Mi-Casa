@@ -204,6 +204,18 @@ export class HouseholdExpensesService {
   }
 
   /**
+   * Total local-currency spend registered in this module for a month:
+   * manual Salidas (amountLocal snapshots) plus market purchases (Compras,
+   * converted item by item with the house rates, exactly as getMonthData).
+   * Used by SummaryService's real remaining-money block.
+   */
+  async sumLocalSpendingForMonth(houseId: string, month: string): Promise<number> {
+    if (!houseId) return 0;
+    const data = await this.getMonthData(houseId, month);
+    return round2((Number(data.totalCompras) || 0) + (Number(data.totalSalidas) || 0));
+  }
+
+  /**
    * Normalizes the entered amount/currency from the request DTO, honoring
    * the deprecated `montoCUP` shim (legacy mobile builds): when `montoCUP`
    * is sent instead of `monto`, it is treated as an amount in CUP.

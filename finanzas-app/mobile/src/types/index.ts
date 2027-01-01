@@ -365,6 +365,10 @@ export interface MonthlySummary {
   emergencyFund?: number;
   savingsRate?: number;
   currency?: string;
+  /** Real current-month block from GET /summary (additive, optional for older/cached responses). */
+  monthIncome?: number;
+  monthSpent?: number;
+  monthRemaining?: number;
 }
 
 // ─── Budget ──────────────────────────────────────────────────────────────────
