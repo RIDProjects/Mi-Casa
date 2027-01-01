@@ -16,6 +16,7 @@ describe('SummaryService.getSummary — household expenses via local snapshot', 
     const budgetService = { findByHouse: jest.fn().mockResolvedValue([]) } as any;
     const debtsService = {
       getSummary: jest.fn().mockResolvedValue({ totalIOwe: 0, activeDebts: 0 }),
+      sumPaidForMonth: jest.fn().mockResolvedValue(0),
     } as any;
     const creditCardsService = { findByHouse: jest.fn().mockResolvedValue([]) } as any;
     const loansService = { findByHouse: jest.fn().mockResolvedValue([]) } as any;
@@ -32,7 +33,9 @@ describe('SummaryService.getSummary — household expenses via local snapshot', 
     const cuotasService = {
       getMonthlyCommitment: jest.fn().mockResolvedValue({}),
     } as any;
-    const transactionsService = {} as any;
+    const transactionsService = {
+      findByMonth: jest.fn().mockResolvedValue([]),
+    } as any;
     const investmentsService = { findAll: jest.fn().mockResolvedValue([]) } as any;
     const houseCurrenciesService = {
       getLocalCurrency: jest.fn().mockResolvedValue({ currencyCode: 'CUP', symbol: '$' }),
@@ -40,6 +43,7 @@ describe('SummaryService.getSummary — household expenses via local snapshot', 
     } as any;
     const householdExpensesService = {
       sumLocalForMonth: jest.fn().mockResolvedValue(sumLocalForMonthResult),
+      sumLocalSpendingForMonth: jest.fn().mockResolvedValue(sumLocalForMonthResult),
     } as any;
 
     const service = new SummaryService(

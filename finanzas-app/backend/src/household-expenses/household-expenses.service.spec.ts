@@ -27,10 +27,14 @@ describe('HouseholdExpensesService (multi-currency)', () => {
       remove: jest.fn(),
     } as unknown as jest.Mocked<Repository<HouseholdExpense>>;
 
-    listRepo = {} as unknown as jest.Mocked<Repository<PurchaseList>>;
+    listRepo = {
+      findOne: jest.fn(),
+    } as unknown as jest.Mocked<Repository<PurchaseList>>;
 
     houseCurrenciesService = {
       resolveRateToLocal: jest.fn(),
+      findByHouse: jest.fn(),
+      getRates: jest.fn(),
     } as unknown as jest.Mocked<HouseCurrenciesService>;
 
     service = new HouseholdExpensesService(repo, listRepo, houseCurrenciesService);
@@ -130,6 +134,38 @@ describe('HouseholdExpensesService (multi-currency)', () => {
       const total = await service.sumLocalForMonth(HOUSE_ID, '2026-01');
 
       expect(total).toBe(350.5);
+    });
+  });
+
+  describe('sumLocalSpendingForMonth', () => {
+    it('sums Salidas plus Compras converted to local currency with the house rates', async () => {
+      repo.find.mockResolvedValue([{ amountLocal: 500 } as HouseholdExpense]);
+      listRepo.findOne.mockResolvedValue({
+        items: [
+          { lugar: 'Agro', unitPrice: 10, quantity: 2, currency: 'USD' },
+          { lugar: 'Agro', unitPrice: 100, quantity: 1, currency: 'CUP' },
+        ],
+      } as any);
+      houseCurrenciesService.findByHouse.mockResolvedValue([
+        { currencyCode: 'CUP', isLocal: true },
+        { currencyCode: 'USD', isLocal: false },
+      ] as any);
+      houseCurrenciesService.getRates.mockResolvedValue({ CUP: 1, USD: 380 });
+
+      const total = await service.sumLocalSpendingForMonth(HOUSE_ID, '2026-11');
+
+      // 20 USD × 380 = 7600 + 100 CUP + 500 salida = 8200
+      expect(total).toBe(8200);
+    });
+
+    it('returns 0 for a month with no purchases or Salidas and for a house without houseId', async () => {
+      repo.find.mockResolvedValue([]);
+      listRepo.findOne.mockResolvedValue(null as any);
+      houseCurrenciesService.findByHouse.mockResolvedValue([] as any);
+      houseCurrenciesService.getRates.mockResolvedValue({});
+
+      expect(await service.sumLocalSpendingForMonth(HOUSE_ID, '2026-11')).toBe(0);
+      expect(await service.sumLocalSpendingForMonth('', '2026-11')).toBe(0);
     });
   });
 });

@@ -152,6 +152,28 @@ export class SummaryService {
       currentMonth,
     );
 
+    // Real money left this month, additive to the planned budget block above:
+    // budget monthly income minus what was really spent this month in the
+    // house local currency — gasto movements (amount is already local, see
+    // TransactionsService.resolveAmounts) + household Compras/Salidas +
+    // debt abonos. The three stores are independent (no writes create rows in
+    // each other), so nothing is counted twice.
+    const [year, monthNumber] = currentMonth.split('-').map(Number);
+    const [monthTransactions, householdSpendingTotal, debtPaidTotal] = await Promise.all([
+      this.transactionsService.findByMonth(houseId, year, monthNumber),
+      this.householdExpensesService.sumLocalSpendingForMonth(houseId, currentMonth),
+      this.debtsService.sumPaidForMonth(houseId, currentMonth),
+    ]);
+    const round2 = (n: number) => Math.round(n * 100) / 100;
+    const monthExpenseMovements = ((monthTransactions as any[]) ?? [])
+      .filter((t: any) => t.tipo === 'gasto' && String(t.fecha ?? '').slice(0, 7) === currentMonth)
+      .reduce((s: number, t: any) => s + (Number(t.monto) || 0), 0);
+    const monthIncome = round2(Number(budgetSummary.totalMonthlyIncome) || 0);
+    const monthSpent = round2(
+      monthExpenseMovements + (Number(householdSpendingTotal) || 0) + (Number(debtPaidTotal) || 0),
+    );
+    const monthRemaining = round2(monthIncome - monthSpent);
+
     return {
       budget: {
         totalIncome: budgetSummary.totalMonthlyIncome,
@@ -159,6 +181,11 @@ export class SummaryService {
         available: budgetSummary.available,
         savingsTarget: budgetSummary.savingsTargetAmount,
         advisory: budgetSummary.advisory,
+      },
+      month: {
+        income: monthIncome,
+        spent: monthSpent,
+        remaining: monthRemaining,
       },
       debts: {
         total: debtsSummary.totalIOwe,
